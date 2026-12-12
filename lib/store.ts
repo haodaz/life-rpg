@@ -12,7 +12,8 @@ export interface Store {
 
 class FileStore implements Store {
   kind = "file";
-  private file = path.join(process.cwd(), ".data", "store.json");
+  // Vercel only lets functions write to /tmp (per instance, wiped on cold start): fine for a first look, use Supabase for real.
+  private file = process.env.VERCEL ? "/tmp/life-rpg-store.json" : path.join(process.cwd(), ".data", "store.json");
   private mem: Record<string, unknown> | null = null;
   private load(): Record<string, unknown> {
     if (this.mem) return this.mem;
