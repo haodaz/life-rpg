@@ -293,3 +293,18 @@ img { max-width: 100%; display: block; }
   .hud-next .dots { display: none; }
   .call { font-size: 12px; }
 }
+
+/* going through the door */
+.door-fade { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; background: #fffaf0; animation: door-fade 1.3s ease-in-out forwards; pointer-events: none; }
+.door-fade span { font-family: var(--serif); font-size: 20px; color: var(--sub); animation: fadein 0.4s ease-out 0.2s both; }
+@keyframes door-fade { 0% { opacity: 0; } 30% { opacity: 1; } 65% { opacity: 1; } 100% { opacity: 0; } }
+
+/* choose your look */
+.look-pick { width: min(560px, 100%); background: var(--paper); border: 3px solid var(--line); border-radius: 18px; padding: 24px 22px; text-align: center; box-shadow: 0 10px 0 rgba(59, 47, 42, 0.25); animation: rise 0.3s ease-out; }
+.look-pick h2 { font-family: var(--serif); margin: 2px 0 6px; font-size: 28px; }
+.looks { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+.look { border: 0; background: var(--paper2); border-radius: 16px; padding: 14px 10px 10px; cursor: pointer; font: inherit; transition: transform 0.15s, box-shadow 0.15s; }
+.look:hover { transform: translateY(-4px); box-shadow: 0 0 0 3px var(--gold); }
+.look.on { box-shadow: 0 0 0 3px var(--gold); }
+.look img { height: 220px; width: auto; margin: 0 auto; display: block; }
+.look span { display: block; margin-top: 8px; font-family: var(--serif); font-weight: 700; }

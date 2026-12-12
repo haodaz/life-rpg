@@ -18,18 +18,57 @@ const SAMPLE: { me?: boolean; text: string }[] = [
   { me: true, text: "laundry done" },
   { text: "⚔️ You strike the Laundry Golem. 💥 CRITICAL HIT!\n+30 XP · 💰 +10g · DEX +1\n🎁 It dropped 👕 Freshly Laundered Tunic! You put it on." },
 ];
+/** People you can talk to: they speak first, then (if there is one) lead you to the thing beside them. */
+const NPCS: Record<string, { who: string; portrait: string; color: string; bg: string; lines: string[]; then?: { label: string; open: string }; bye: string }> = {
+  patron: {
+    who: "Pell the clerk", portrait: "/art/npc-clerk.webp", color: "#55739a", bg: "tavern", bye: "Wish him luck",
+    lines: ["Three days I've been putting off my tax form. Every night the Tax Hydra grows another head.", "The Keeper says to cut it one step at a time. Find last year's return, that's all. Maybe tonight."],
+  },
+  dragon: {
+    who: "Ember", portrait: "/art/npc-dragon.webp", color: "#5fae8a", bg: "tavern", bye: "Let it sleep",
+    lines: ["(The little dragon opens one eye.) Mmh… you smell like unfinished laundry.", "Every time a hero finishes something out there, this fire grows warmer and I sleep better. Look, it shows who did what."],
+    then: { label: "Look into the fire", open: "hearth" },
+  },
+  baker: {
+    who: "Marta the baker", portrait: "/art/npc-baker.webp", color: "#c98a3a", bg: "tavern", bye: "Maybe later",
+    lines: ["Sit, sit! You look like someone with a list as long as my arm.", "Tell it to the practice table first. It turns your chores into monsters, so you can see what you're up against. Then go do the real thing."],
+    then: { label: "Sit at the practice table", open: "table" },
+  },
+  farmer: {
+    who: "Tom the farmer", portrait: "/art/npc-farmer.webp", color: "#7a8f3a", bg: "region-1", bye: "Good luck with the field",
+    lines: ["Seen the wanted posters? Half of them are my chores. The Dish Kraken's been in my sink since Tuesday.", "Every monster drops something, mind you. Beat the Laundry Golem and you get a tunic that smells like sunshine."],
+    then: { label: "Read the posters", open: "posters" },
+  },
+  grandpa: {
+    who: "Old Bram", portrait: "/art/npc-grandpa.webp", color: "#6f7d4f", bg: "region-1", bye: "Thank you, Bram",
+    lines: ["When I was young, heroes fought dragons. Now they fight inboxes. Same courage, if you ask me.", "That gate over there opens wider with every level a hero earns. I only ever reached the woods."],
+    then: { label: "Look at the Realm Gate", open: "gate" },
+  },
+  florist: {
+    who: "Lise", portrait: "/art/npc-florist.webp", color: "#8e6fb0", bg: "region-1", bye: "They're lovely",
+    lines: ["The mirror well shows who you're becoming. Yesterday a boy looked in and saw a Squire looking back!", "Text \"profile\" to the line and it shows you your own page. Go on, have a look."],
+    then: { label: "Look into the well", open: "well" },
+  },
+};
+
 const MONSTERS = BESTIARY.filter((e, i, a) => a.findIndex((x) => x.name === e.name) === i);
 const HEROES = [["hero-1", "Wanderer", 1], ["hero-2", "Squire", 3], ["hero-3", "Knight", 5], ["hero-4", "Champion", 8], ["hero-5", "Legend", 12]] as const;
 
 export default function Panel({ id, sms, onClose, onOpen }: { id: string; sms: string | null; onClose: () => void; onOpen: (id: string) => void }) {
   if (id === "keeper") return <KeeperTalk sms={sms} onClose={onClose} />;
   if (id === "merchant-talk") return <MerchantTalk onClose={onClose} onOpen={onOpen} />;
-  if (id === "patron") return (
-    <Talk bg={art("tavern")} onClose={onClose} lines={[
-      { who: "A tired patron", color: "#55739a", text: "Three days I've been putting off my tax form. Every night the Tax Hydra grows another head." },
-      { who: "A tired patron", color: "#55739a", text: "The Keeper says to cut it one step at a time. Find last year's return, that's all. Maybe tonight." },
-    ]} end={<button className="link-btn" onClick={onClose}>Wish them luck</button>} />
-  );
+  const npc = NPCS[id];
+  if (npc) {
+    const lines: TalkLine[] = npc.lines.map((text) => ({ who: npc.who, text, portrait: npc.portrait, color: npc.color }));
+    return (
+      <Talk bg={art(npc.bg)} lines={lines} onClose={onClose} end={
+        <>
+          {npc.then ? <button className="cta small" onClick={() => onOpen(npc.then!.open)}>{npc.then.label}</button> : null}
+          <button className="link-btn" onClick={onClose}>{npc.bye}</button>
+        </>
+      } />
+    );
+  }
   return (
     <div className="overlay" onClick={onClose}>
       <div className={`sheet-panel ${id}`} onClick={(e) => e.stopPropagation()}>

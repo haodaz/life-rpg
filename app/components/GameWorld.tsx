@@ -26,8 +26,10 @@ export default function GameWorld({ sms }: { sms: string | null }) {
   const [ready, setReady] = useState(false);
   const [call, setCall] = useState<{ x: number; y: number } | null>(null);
   const [finale, setFinale] = useState(false);
+  const [fade, setFade] = useState<string | null>(null);
   const doneRef = useRef<StepId[]>([]);
   const [hero, setHeroKind] = useState<HeroKind>("hero_m");
+  const [picking, setPicking] = useState(false);
 
   const current = STEPS.find((s) => !done.includes(s.id)) ?? null;
 
@@ -52,18 +54,27 @@ export default function GameWorld({ sms }: { sms: string | null }) {
         onHover: (label, x, y) => setHover(label ? { label, x, y } : null),
         onInteract: (id) => {
           setCall(null);
-          if (id === "door") { w!.go("square", "door"); setSpace("square"); return; }
-          if (id === "tavern") { w!.go("tavern", "door"); setSpace("tavern"); return; }
+          // Going through the door: the light swells, the place changes, then it settles.
+          const through = (to: SpaceId, text: string) => {
+            setFade(text);
+            setTimeout(() => { w!.go(to, "door"); setSpace(to); }, 450);
+            setTimeout(() => setFade(null), 1300);
+          };
+          if (id === "door") return through("square", "You step out into the morning light of Hearthmoor.");
+          if (id === "tavern") return through("tavern", "Warmth, woodsmoke, the crackle of the hearth.");
           if (id === "board") mark("board");
           if (id === "gate") mark("gate");
           setOpen(id === "merchant" ? "merchant-talk" : id);
         },
       });
       world.current = w;
-      try { const k = localStorage.getItem("lrpg-hero"); if (k === "hero_f" || k === "hero_m") { w.setHero(k); setHeroKind(k); } } catch {}
+      let chosen = false;
+      try { const k = localStorage.getItem("lrpg-hero"); if (k === "hero_f" || k === "hero_m") { w.setHero(k); setHeroKind(k); chosen = true; } } catch {}
+      if (!chosen) setPicking(true); // first visit: choose a look before anything else
       setReady(true);
       if (first) {
         w.intro();
+        if (!chosen) return; // the Keeper calls out once a look is chosen (see pickLook)
         // The Keeper calls out once the camera settles.
         setTimeout(() => { if (alive && !doneRef.current.includes("keeper")) setCall(w!.screenOf("keeper")); }, 2300);
       }
@@ -102,11 +113,12 @@ export default function GameWorld({ sms }: { sms: string | null }) {
     if (current.where === space) w.walkToSpot(current.id);
     else w.walkToSpot(space === "tavern" ? "door" : "tavern");
   };
-  const swapHero = () => {
-    const k: HeroKind = hero === "hero_m" ? "hero_f" : "hero_m";
+  const pickLook = (k: HeroKind) => {
     world.current?.setHero(k);
     setHeroKind(k);
     try { localStorage.setItem("lrpg-hero", k); } catch {}
+    setPicking(false);
+    if (!doneRef.current.includes("keeper")) setTimeout(() => setCall(world.current?.screenOf("keeper") ?? null), 600);
   };
   const skipGuide = () => { (["keeper", "board", "gate", "start"] as StepId[]).forEach(mark); setCall(null); };
 
@@ -144,13 +156,31 @@ export default function GameWorld({ sms }: { sms: string | null }) {
       <nav className="hud-bottom">
         <button className={space === "tavern" ? "on" : ""} onClick={() => travel("tavern")}>🍺 Tavern</button>
         <button className={space === "square" ? "on" : ""} onClick={() => travel("square")}>🏘️ Hearthmoor</button>
-        <button onClick={swapHero} title="Switch hero">{hero === "hero_m" ? "🗡️ Hero ⇄ Heroine" : "🗡️ Heroine ⇄ Hero"}</button>
+        <button onClick={() => setPicking(true)}>🪞 Look</button>
         <button onClick={() => setOpen("keeper")}>🏮 Story</button>
         <button onClick={() => setOpen("guide")}>📜 Guide</button>
       </nav>
       <p className="hud-hint">Tap the floor to walk · tap people and things</p>
 
-      {open && <Panel id={open} sms={sms} onClose={close} onOpen={setOpen} />}
+      {picking && (
+        <div className="overlay">
+          <div className="look-pick">
+            <p className="kicker">Before you wake</p>
+            <h2>Choose your look</h2>
+            <p className="sub">This is how you appear in the realm. You can change it any time.</p>
+            <div className="looks">
+              {(["hero_m", "hero_f"] as HeroKind[]).map((k, i) => (
+                <button key={k} className={hero === k ? "look on" : "look"} onClick={() => pickLook(k)}>
+                  <img src={`/art/look-${i + 1}.webp`} alt={i ? "A ranger with a red ribbon and ponytail" : "A wayfarer with a red headband"} />
+                  <span>{i ? "Red ribbon" : "Red headband"}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {fade && <div className="door-fade"><span>{fade}</span></div>}
+      {open && <Panel id={open} sms={sms} onClose={close} onOpen={(id) => { if (id === "board" || id === "gate") mark(id); setOpen(id); }} />}
       {finale && (
         <Talk
           bg={art("region-1")}

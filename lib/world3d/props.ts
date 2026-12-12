@@ -502,3 +502,118 @@ export function flameCore() {
   }
   return g;
 }
+
+// ---------- the entryway (inside, by the door) ----------
+
+export function doormat() {
+  const g = new VoxelBuilder(u(1.2), 1, u(0.8));
+  for (let z = 0; z < u(0.8); z++) for (let x = 0; x < u(1.2); x++) {
+    const edge = x < 2 || z < 2 || x >= u(1.2) - 2 || z >= u(0.8) - 2;
+    g.set(x, 0, z, edge ? C.beamDark : (x + z) % 4 < 2 ? C.dirt : mixC(C.dirt, C.beam, 0.4));
+  }
+  return g;
+}
+
+/** A coat stand with a cloak and a hat, by the door. */
+export function coatRack() {
+  const g = new VoxelBuilder(u(0.7), u(2.1), u(0.7));
+  const c = u(0.35);
+  g.fillCylinderY(c, 0, 1, c, u(0.25), C.beamDark);
+  g.fillBox(c - 1, 0, c - 1, c, u(1.95), c, C.beam);
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g.fillBox(c + dx * 4, u(1.8), c + dz * 4, c + dx * 5, u(1.85), c + dz * 5, C.beamDark);
+  // a red cloak hanging on the front hook
+  for (let y = u(0.7); y < u(1.8); y++) { const wd = Math.round(2 + (u(1.8) - y) / 5); g.fillBox(c - wd, y, c + 2, c + wd, y, c + 4, y % 7 === 0 ? C.clothDark : C.cloth); }
+  // a hat on top
+  g.fillCylinderY(c, u(1.95), u(1.97), c, 6, C.wood); g.fillCylinderY(c, u(1.97), u(2.08), c, 4, C.woodDark);
+  return g;
+}
+
+/** Boots and walking sticks by the door. */
+export function bootRack() {
+  const g = new VoxelBuilder(u(0.9), u(1.1), u(0.4));
+  g.fillBox(0, 0, 0, u(0.9) - 1, 1, u(0.4) - 1, C.woodDark);
+  for (const x of [2, 9]) { g.fillBox(x, 2, 2, x + 4, 5, 4, C.beam); g.fillBox(x + 3, 2, 1, x + 5, 3, 5, C.beam); }
+  g.fillCylinderY(u(0.72), 2, u(0.45), u(0.2), 3, C.metal);
+  for (const [x, col] of [[u(0.68), C.wood], [u(0.75), C.beamDark]] as [number, number][]) g.fillBox(x, 2, u(0.2), x, u(1.05), u(0.2), col);
+  return g;
+}
+
+// ---------- the tavern seen from the square ----------
+
+/** The Sleeping Dragon from outside: stone base, timber-framed upper floor with flower boxes, gabled roof
+ *  with a dormer, a porch with steps, lanterns and a hanging dragon sign. Front faces +z. */
+export function tavernExterior() {
+  const W = u(6), D = u(2.6), H = u(4.6);
+  const g = new VoxelBuilder(W, H, D + u(0.9));
+  const front = D - 1;
+  // ground floor: stone base to 0.5, plaster with timber to 1.9
+  for (let y = 0; y < u(1.9); y++) for (let x = 0; x < W; x++) for (let z = 0; z < D; z++) {
+    const shell = x === 0 || x === W - 1 || z === front || z === 0;
+    if (!shell) continue;
+    let c = y < u(0.5) ? (((x >> 2) + (y >> 2)) % 2 ? C.stone : C.stoneLight) : (x % u(1.2) < 2 || y > u(1.82) ? C.beam : ((x * 7 + y * 3) % 23 === 0 ? C.plasterShade : C.plaster));
+    if (y >= u(0.5) && y < u(0.56)) c = C.stoneDark;
+    g.set(x, y, z, c);
+  }
+  // upper floor overhangs the front by 0.25
+  const jut = u(0.25);
+  for (let y = u(1.9); y < u(3.3); y++) for (let x = 0; x < W; x++) for (let z = 0; z <= front + jut; z++) {
+    const shell = x === 0 || x === W - 1 || z === front + jut || z === 0;
+    if (!shell) continue;
+    const post = x % u(1.0) < 2 || y < u(1.96) || y > u(3.24);
+    const brace = z === front + jut && (Math.abs((x % u(1.0)) - (y - u(1.9)) * 0.7) < 1.2);
+    g.set(x, y, z, post || brace ? C.beam : C.plaster);
+  }
+  // upstairs windows with flower boxes (front)
+  for (const wx of [u(0.9), u(2.6), u(4.3)]) {
+    g.fillBox(wx, u(2.25), front + jut, wx + u(0.75), u(2.95), front + jut, C.glass, true);
+    g.fillBox(wx + u(0.37), u(2.25), front + jut, wx + u(0.38), u(2.95), front + jut, C.beamDark);
+    g.fillBox(wx - 1, u(2.1), front + jut + 1, wx + u(0.75) + 1, u(2.22), front + jut + 3, C.woodDark);
+    for (let x = wx; x <= wx + u(0.75); x += 2) g.set(x, u(2.24) + (x % 3), front + jut + 2, [0xf2a7b5, 0xf7d36b, 0xffffff, C.leaf][x % 4]);
+  }
+  // downstairs: big windows either side of the door
+  for (const wx of [u(0.5), u(4.2)]) {
+    g.fillBox(wx, u(0.7), front, wx + u(1.3), u(1.55), front, C.glass, true);
+    for (let k = 1; k < 4; k++) g.fillBox(wx + Math.round((k * u(1.3)) / 4), u(0.7), front, wx + Math.round((k * u(1.3)) / 4), u(1.55), front, C.beamDark);
+    g.fillBox(wx - 1, u(0.65), front + 1, wx + u(1.3) + 1, u(0.7), front + 2, C.woodDark);
+  }
+  // the door: warm light, frame, porch steps and an awning on brackets
+  const dx = Math.floor(W / 2);
+  g.fillBox(dx - u(0.55), 0, front, dx + u(0.55), u(1.5), front, C.lamp, true);
+  g.fillBox(dx - u(0.62), 0, front + 1, dx - u(0.55), u(1.58), front + 1, C.beamDark);
+  g.fillBox(dx + u(0.55), 0, front + 1, dx + u(0.62), u(1.58), front + 1, C.beamDark);
+  g.fillBox(dx - u(0.62), u(1.5), front + 1, dx + u(0.62), u(1.58), front + 1, C.beamDark);
+  for (let s = 0; s < 3; s++) g.fillBox(dx - u(0.8) + s * 2, 0, front + 1, dx + u(0.8) - s * 2, 2 - s, front + u(0.75) - s * 3, s % 2 ? C.stone : C.stoneLight);
+  for (let k = 0; k < 6; k++) g.fillBox(dx - u(1.0), u(1.75) - k, front + 1 + k * 2, dx + u(1.0), u(1.75) - k, front + 2 + k * 2, k % 2 ? C.roof : C.roofLight);
+  for (const lx of [dx - u(0.85), dx + u(0.85)]) { g.fillBox(lx, u(1.1), front + 1, lx + 2, u(1.12), front + 3, C.beamDark); g.fillBox(lx, u(0.85), front + 3, lx + 2, u(1.08), front + 5, C.lamp, true); }
+  // hanging sign: bracket and a gold disc with a sleeping green dragon
+  g.fillBox(W - u(0.7), u(1.85), front + jut, W - u(0.7) + 1, u(1.9), front + u(0.85), C.beamDark);
+  const sx = W - u(0.7), sy = u(1.55), sz = front + u(0.75);
+  for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) {
+    const r2 = x * x + y * y;
+    if (r2 > 36) continue;
+    const ring = r2 > 25;
+    const dragon = !ring && ((y < 1 && y > -3 && x > -4 && x < 4) || (x > 2 && x < 5 && y < 3 && y > -2));
+    g.set(sx + x, sy + y, sz, ring ? C.beamDark : dragon ? C.green : C.goldLight);
+  }
+  // gabled roof along x with a dormer, eaves overhanging
+  const roofBase = u(3.3), ridge = Math.floor((D + jut) / 2) + 2;
+  for (let s = 0; s <= ridge; s++) {
+    const z0 = -2 + s, z1 = front + jut + 2 - s;
+    if (z0 > z1) break;
+    for (let x = -1; x <= W; x++) for (const z of [z0, z1]) g.set(x, roofBase + s, z, (x + s) % 5 === 0 ? C.roofDark : s % 2 ? C.roof : C.roofLight);
+    if (s === ridge) g.fillBox(0, roofBase + s, z0, W - 1, roofBase + s, z1, C.roofDark);
+  }
+  // fill gable ends
+  for (let s = 0; s <= ridge; s++) for (const x of [0, W - 1]) g.fillBox(x, roofBase + s - 1, -1 + s, x, roofBase + s - 1, front + jut + 1 - s, C.plaster);
+  // dormer window
+  const mx = Math.floor(W * 0.35);
+  g.fillBox(mx, roofBase + 2, front + jut - 4, mx + u(0.8), roofBase + u(0.75), front + jut - 3, C.plaster);
+  g.fillBox(mx + 3, roofBase + 5, front + jut - 3, mx + u(0.8) - 3, roofBase + u(0.6), front + jut - 3, C.glass, true);
+  for (let s = 0; s < 5; s++) g.fillBox(mx - 1 + s, roofBase + u(0.75) + s, front + jut - 6, mx + u(0.8) + 1 - s, roofBase + u(0.75) + s, front + jut - 2, C.roofDark);
+  // chimney
+  g.fillBox(W - u(1.2), roofBase, u(0.8), W - u(0.75), H - 1, u(1.25), C.stone);
+  g.fillBox(W - u(1.25), H - 3, u(0.75), W - u(0.7), H - 1, u(1.3), C.stoneDark);
+  // ivy up the left corner
+  for (let y = 0; y < u(2.6); y++) for (let k = 0; k < 4; k++) if ((y * 7 + k * 13) % 5 < 3) g.set(1 + k + Math.round(Math.sin(y / 5) * 2), y, front + 1, y % 4 ? C.leaf : C.leafDark);
+  return g;
+}

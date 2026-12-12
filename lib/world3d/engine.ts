@@ -18,7 +18,7 @@ export type HeroKind = "hero_m" | "hero_f";
 export type SpaceId = "tavern" | "square";
 export type Hotspot = { id: string; label: string; x: number; z: number; y: number; standX: number; standZ: number; w: number; h: number; d: number; marker?: boolean };
 type Box = { x0: number; z0: number; x1: number; z1: number };
-type SpaceDef = { bounds: Box; blockers: Box[]; hotspots: Hotspot[]; spawn: [number, number]; view: Box; fill: number };
+type SpaceDef = { bounds: Box; blockers: Box[]; hotspots: Hotspot[]; spawn: [number, number]; view: Box; fill: number; viewTop?: number };
 
 export type WorldEvents = {
   onHover: (label: string | null, x: number, y: number) => void;
@@ -175,7 +175,7 @@ export class World {
     this.heroShadow = shadowBlob(0.42);
     this.root.add(this.heroShadow);
     let [sx, sz] = this.def.spawn;
-    if (from === "door" && space === "square") [sx, sz] = [0, -2.6];
+    if (from === "door" && space === "square") [sx, sz] = [0, -2.4];
     if (from === "door" && space === "tavern") [sx, sz] = [3.4, -2.6];
     this.hero.mesh.position.set(sx, 0.07, sz);
     this.path = [];
@@ -338,6 +338,11 @@ export class World {
     for (const x of [-4.75, 4.3]) this.place(P.sconce(), x, 1.7, -3.84);
     this.place(P.crates(), 4.25, 0.0625, -1.1);
     this.place(P.painting(), -3.85, 2.25, -3.86);
+    // the entryway: mat, coat stand, boots and sticks, daylight spilling in at the door
+    this.place(P.doormat(), 3.4, 0.0625, -3.2);
+    this.place(P.coatRack(), 4.45, 0.0625, -3.35);
+    this.place(P.bootRack(), 4.5, 0.0625, -2.45, -Math.PI / 2);
+    this.doorGlow(3.4, -3.15);
     this.place(P.painting(), -4.86, 2.2, 3.0, Math.PI / 2);
     this.flames(-2.4, 0.13, -3.35);
     this.lightShaft(-4.85, -1.6);
@@ -358,9 +363,11 @@ export class World {
       { id: "keeper", label: "The Keeper", x: -0.15, z: -2.35, y: 0, standX: -0.15, standZ: -1.3, w: 1.0, h: 2.2, d: 0.8, marker: true },
       { id: "board", label: "Quest board", x: 0.2, z: -3.75, y: 1.3, standX: 0.2, standZ: -2.9, w: 1.9, h: 1.5, d: 0.5 },
       { id: "merchant", label: "Merchant", x: -4.0, z: -0.6, y: 0, standX: -3.0, standZ: -0.4, w: 1.2, h: 1.8, d: 1.0 },
-      { id: "hearth", label: "The hearth", x: -2.4, z: -3.0, y: 0, standX: -2.4, standZ: -1.7, w: 2.3, h: 2.4, d: 1.4 },
+      { id: "dragon", label: "Ember, the little dragon", x: -2.4, z: -2.45, y: 0, standX: -1.5, standZ: -1.75, w: 1.2, h: 1.0, d: 0.7 },
+      { id: "baker", label: "Marta the baker", x: 2.05, z: 2.55, y: 0, standX: 2.75, standZ: 3.25, w: 0.9, h: 2.0, d: 0.8 },
+      { id: "hearth", label: "The hearth", x: -2.4, z: -3.35, y: 0.6, standX: -2.4, standZ: -1.7, w: 2.3, h: 2.6, d: 0.8 },
       { id: "table", label: "Practice table", x: 1.2, z: 1.9, y: 0, standX: 1.2, standZ: 1.05, w: 1.3, h: 1.0, d: 1.3 },
-      { id: "patron", label: "A tired patron", x: -3.35, z: 2.05, y: 0, standX: -2.6, standZ: 3.0, w: 0.9, h: 1.9, d: 0.8 },
+      { id: "patron", label: "Pell the clerk", x: -3.35, z: 2.05, y: 0, standX: -2.6, standZ: 3.0, w: 0.9, h: 1.9, d: 0.8 },
       { id: "door", label: "Out to Hearthmoor", x: 3.4, z: -3.85, y: 0, standX: 3.4, standZ: -3.1, w: 1.2, h: 2.4, d: 0.4 },
     ];
     hs.forEach((s) => this.spot(s));
@@ -370,7 +377,7 @@ export class World {
         { x0: -3.6, z0: -4, x1: -1.2, z1: -2.85 }, { x0: 0.3, z0: -2.8, x1: 3.2, z1: -1.8 }, { x0: 0.6, z0: -4, x1: 2.9, z1: -2.8 },
         { x0: -3.3, z0: 0.7, x1: -1.9, z1: 2.1 }, { x0: 0.5, z0: 1.2, x1: 1.9, z1: 2.6 }, { x0: 3.2, z0: -0.2, x1: 4.8, z1: 1.6 },
         { x0: -4.6, z0: -1.1, x1: -3.5, z1: -0.1 }, { x0: -4.8, z0: 3.0, x1: -4.0, z1: 3.9 }, { x0: 4.0, z0: 3.0, x1: 4.8, z1: 3.9 },
-        { x0: 3.6, z0: -1.6, x1: 4.8, z1: -0.6 }, { x0: -4.8, z0: 0.4, x1: -4.1, z1: 2.4 }, { x0: -3.8, z0: 1.7, x1: -2.9, z1: 2.5 }, { x0: 1.6, z0: 2.2, x1: 2.5, z1: 2.9 },
+        { x0: 3.6, z0: -1.6, x1: 4.8, z1: -0.6 }, { x0: 4.1, z0: -3.7, x1: 4.8, z1: -2.0 }, { x0: -4.8, z0: 0.4, x1: -4.1, z1: 2.4 }, { x0: -3.8, z0: 1.7, x1: -2.9, z1: 2.5 }, { x0: 1.6, z0: 2.2, x1: 2.5, z1: 2.9 },
       ],
       hotspots: hs,
       spawn: [-0.4, 2.4],
@@ -382,7 +389,8 @@ export class World {
   private buildSquare(): SpaceDef {
     const W = 14, D = 12;
     this.place(P.groundPatch(W, D), 0, 0, 0);
-    this.place(P.tavernFront(), 0, 0.0625, -4.9);
+    this.place(P.tavernExterior(), 0, 0.0625, -5.0);
+    this.smokeFx(2.0, 4.75, -5.75);
     this.place(P.cottage(2.6, 1.8), -4.9, 0.0625, -4.6);
     this.place(P.cottage(2.2, 1.8, 0xf6efe0, 0x8e6fb0), 4.9, 0.0625, -4.5);
     this.place(P.well(), 0, 0.0625, 0.6);
@@ -396,7 +404,7 @@ export class World {
     this.place(P.flowerBed(1.2, 1.2), -5.4, 0.0625, 2.9);
     for (const [x, z] of [[-6.1, 0.6], [6.2, 3.2], [3.8, 5.0], [-1.0, 5.3], [5.4, -2.9]]) this.place(P.bush(), x, 0.0625, z);
     this.place(P.cart(), -2.9, 0.0625, 3.6, 0.4);
-    this.place(P.bunting(5.2), 0, 0.0625, -3.5);
+    this.place(P.bunting(5.2), 0, 0.0625, -2.3);
     this.place(P.bench(1.6), 2.6, 0.0625, -0.6, Math.PI / 2);
     this.place(P.fence(3), -4.8, 0.0625, 5.6);
     this.lights(0xfff3dc, 0xdff0ff, 0x9cc46a);
@@ -406,24 +414,29 @@ export class World {
     this.fireflyFx(-6.5, 6.5, -3, 5.5);
     this.portalFx(4.6, 1.6);
     const hs: Hotspot[] = [
-      { id: "tavern", label: "The Sleeping Dragon", x: 0, z: -4.5, y: 0, standX: 0, standZ: -3.3, w: 1.4, h: 1.9, d: 0.6 },
+      { id: "tavern", label: "The Sleeping Dragon", x: 0, z: -3.6, y: 0, standX: 0, standZ: -2.8, w: 1.6, h: 2.0, d: 0.8 },
       { id: "gate", label: "The Realm Gate", x: 4.6, z: 1.6, y: 0, standX: 3.5, standZ: 1.6, w: 0.6, h: 3.0, d: 2.3, marker: true },
+      { id: "farmer", label: "Tom the farmer", x: -2.0, z: 3.0, y: 0, standX: -1.25, standZ: 2.7, w: 0.9, h: 2.0, d: 0.8 },
+      { id: "grandpa", label: "Old Bram", x: 2.0, z: 0.5, y: 0, standX: 1.3, standZ: 0.9, w: 0.9, h: 2.0, d: 0.8 },
+      { id: "florist", label: "Lise", x: -2.6, z: -2.2, y: 0, standX: -1.85, standZ: -1.9, w: 0.9, h: 2.0, d: 0.8 },
       { id: "posters", label: "Wanted posters", x: -4.4, z: 1.2, y: 0.6, standX: -3.4, standZ: 1.2, w: 0.6, h: 1.4, d: 1.7 },
       { id: "well", label: "Mirror well", x: 0, z: 0.6, y: 0, standX: 0, standZ: 1.8, w: 1.3, h: 1.6, d: 1.3 },
     ];
     hs.forEach((s) => this.spot(s));
     return {
-      bounds: { x0: -6.4, z0: -3.6, x1: 6.4, z1: 5.3 },
+      bounds: { x0: -6.4, z0: -3.0, x1: 6.4, z1: 5.3 },
       blockers: [
         { x0: -0.75, z0: -0.15, x1: 0.75, z1: 1.35 }, { x0: 4.2, z0: 0.4, x1: 5.0, z1: 2.8 }, { x0: -4.8, z0: 0.3, x1: -4.0, z1: 2.1 },
         { x0: -6.6, z0: -3.6, x1: -3.2, z1: -3.2 }, { x0: 3.4, z0: -3.6, x1: 6.6, z1: -3.2 },
         { x0: -6.6, z0: -2.3, x1: -5.8, z1: -1.3 }, { x0: 5.9, z0: -2.0, x1: 6.7, z1: -1.0 }, { x0: -3.2, z0: 4.8, x1: -2.4, z1: 5.6 },
         { x0: -3.1, z0: -3.5, x1: -1.3, z1: -2.5 }, { x0: 1.3, z0: -3.5, x1: 3.1, z1: -2.5 }, { x0: -6.1, z0: 2.2, x1: -4.7, z1: 3.6 },
         { x0: -3.9, z0: 2.9, x1: -1.9, z1: 4.3 }, { x0: 2.3, z0: -1.5, x1: 2.9, z1: 0.3 },
+        { x0: -2.3, z0: 2.75, x1: -1.7, z1: 3.25 }, { x0: 1.7, z0: 0.25, x1: 2.3, z1: 0.75 }, { x0: -2.9, z0: -2.45, x1: -2.3, z1: -1.95 },
       ],
       hotspots: hs,
       spawn: [0, -2.6],
       view: { x0: -7, z0: -6, x1: 7, z1: 6 },
+      viewTop: 5.0,
       fill: 0xdcebd0,
     };
   }
@@ -596,7 +609,7 @@ export class World {
     // fit the view box corners (floor and wall tops) in screen space
     const inv = this.camera.matrixWorldInverse;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const x of [v.x0, v.x1]) for (const z of [v.z0, v.z1]) for (const y of [0, 3.6]) {
+    for (const x of [v.x0, v.x1]) for (const z of [v.z0, v.z1]) for (const y of [0, this.def.viewTop ?? 3.6]) {
       const q = new THREE.Vector3(x, y, z).applyMatrix4(inv);
       minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
     }
@@ -683,6 +696,26 @@ export class World {
     g.userData.flame = true;
     this.root.add(g);
     this.flameGroup = g;
+  }
+
+  /** Morning light pooling on the floor inside the front door. */
+  private doorGlow(x: number, z: number) {
+    const cv = document.createElement("canvas");
+    cv.width = 64; cv.height = 64;
+    const ctx = cv.getContext("2d")!;
+    const gr = ctx.createRadialGradient(32, 10, 2, 32, 24, 36);
+    gr.addColorStop(0, "rgba(255,240,200,0.9)");
+    gr.addColorStop(1, "rgba(255,240,200,0)");
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, 64, 64);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.08, z + 0.5);
+    this.root.add(m);
+  }
+
+  private smokeFx(x: number, y: number, z: number) {
+    this.particles(18, 0xf4f1ea, 7, (i, p) => { p[i * 3] = x + (Math.random() - 0.5) * 0.2; p[i * 3 + 1] = y + Math.random() * 0.3; p[i * 3 + 2] = z; },
+      (i, p, _v, dt, t) => { p[i * 3 + 1] += dt * 0.35; p[i * 3] += dt * 0.12 + Math.sin(t + i) * dt * 0.05; if (p[i * 3 + 1] > y + 2.2) p[i * 3 + 1] = 99; }, 0.55);
   }
 
   /** Daylight falling through a window: a soft additive beam toward the floor. */
