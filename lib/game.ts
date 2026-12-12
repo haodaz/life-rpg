@@ -101,17 +101,3 @@ export async function tick(send: (chatId: string, r: Reply) => Promise<boolean>,
   }
   return sent;
 }
-
-/** Real-user counter for Merry Shipmas. Only called for real inbound Linq messages. */
-export async function pingMerryShipmas(hashedPersonId: string): Promise<void> {
-  const key = process.env.MS_INGEST_KEY;
-  if (!key) return;
-  try {
-    await fetch("https://app.merryshipmas.com/api/v1/public/users", {
-      method: "POST",
-      headers: { "X-MS-Ingest-Key": key, "Content-Type": "application/json" },
-      body: JSON.stringify({ hashed_person_id: hashedPersonId, channel: "linq" }),
-      signal: AbortSignal.timeout(4000),
-    });
-  } catch { /* never block the game on telemetry */ }
-}

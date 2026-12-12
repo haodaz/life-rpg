@@ -4,7 +4,8 @@ import { readInbound, startTyping, verifyWebhook } from "@/lib/linq";
 import { deliver } from "@/lib/deliver";
 import { hashHandle } from "@/lib/privacy";
 import { getStore } from "@/lib/store";
-import { pingMerryShipmas, takeTurn } from "@/lib/game";
+import { takeTurn } from "@/lib/game";
+import { trackShipmasUser } from "@/lib/shipmas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
     try {
       const turn = await takeTurn({ playerKey, text: msg.text, mirror: "turns", chatId: msg.chatId });
       for (const r of turn.replies) await deliver(msg.chatId, r);
-      if (turn.firstToday) await pingMerryShipmas(playerKey);
+      await trackShipmasUser(msg.handle); // real inbound only; counted once per sender
       console.log(`turn ${turn.intent}${turn.model ? " (model)" : ""} engine=${turn.ms}ms total=${Date.now() - t0}ms`);
     } catch (e) {
       console.error("turn failed", e);
