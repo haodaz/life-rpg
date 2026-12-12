@@ -35,7 +35,7 @@ export default function Home() {
         </div>
         <ul className="rules">
           <li><b>START</b> → you wake in a tavern, old text-adventure style. Obvious exits: quest board, character sheet, merchant, pack, traps. Text <b>&quot;name Aria&quot;</b> to name your hero.</li>
-          <li><b>Real wins raise real stats</b>: calls raise CHA, chores DEX, taxes and deadlines STR, study INT, steps WIS, streaks CON.</li>
+          <li><b>Real wins raise real stats</b>: calls raise CHA, chores DEX, taxes and deadlines STR, study INT, steps WIS, streaks CON. Monsters drop gear: beat the Tax Hydra, wear its Hydra-Scale Helm.</li>
           <li><b>Text to-dos</b> with commas → monsters appear, levelled by how heavy they sound.</li>
           <li><b>Big ones get heads</b>: three small first steps. <b>&quot;hit tax&quot;</b> cuts one off.</li>
           <li><b>&quot;laundry at 7pm&quot;</b> → I set a trap and text you at 7. Every morning at 8: the day&apos;s board.</li>

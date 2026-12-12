@@ -268,4 +268,23 @@ describe("language and questions", () => {
     expect(p.name).toBeUndefined();
     expect(p.monsters).toHaveLength(2);
   });
+
+  it("drops gear the hero wears, raising a stat, and sells a spare", () => {
+    const { p, out } = run([
+      ["tax form, paperwork", at(DAY1)],
+      ["tax done", at(DAY1, 0.3)], // no crit (0.3 >= 0.2), drop (0.3 < 0.6)
+      ["paperwork done", at(DAY1, 0.3)], // same helm slot, same bonus: sold
+      ["status", at(DAY1)],
+    ]);
+    expect(out[1][0]).toContain("It dropped 🪖 Hydra-Scale Helm! You put it on. STR +1");
+    expect(out[2][0]).toContain("so you sell it: 💰 +5g");
+    expect(p.gear).toEqual({ head: "hydra" });
+    expect(out[3][0]).toContain("Head: 🪖 Hydra-Scale Helm (STR +1)");
+    expect(out[3][0]).toMatch(/【STR】11/); // 8 + 2 wins + 1 helm
+  });
+
+  it("drops nothing on an unlucky roll", () => {
+    const { p } = run([["laundry", at(DAY1)], ["laundry done", at(DAY1, 0.9)]]);
+    expect(p.gear ?? {}).toEqual({});
+  });
 });

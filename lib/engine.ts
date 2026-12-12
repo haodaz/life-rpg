@@ -55,7 +55,45 @@ export type Player = {
   langSet?: boolean; // chose a language on purpose; don't auto-switch
   name?: string; // hero name the player picked
   feats?: Partial<Record<Stat, number>>; // real wins that raise each attribute
+  gear?: Partial<Record<Slot, string>>; // equipped gear ids, one per slot
 };
+
+// ---------- gear: monsters drop it, the hero wears it ----------
+
+export type Slot = "head" | "body" | "hands" | "weapon" | "trinket";
+export const SLOTS: Slot[] = ["head", "body", "hands", "weapon", "trinket"];
+const SLOT_NAME: Record<Slot, [string, string]> = { head: ["Head", "头"], body: ["Body", "身"], hands: ["Hands", "手"], weapon: ["Weapon", "武器"], trinket: ["Trinket", "饰品"] };
+export type Gear = { id: string; slot: Slot; emoji: string; name: string; zh: string; stat: Stat; bonus: number };
+export const GEAR: Record<string, Gear> = {};
+const G = (kind: Kind, slot: Slot, emoji: string, name: string, zh: string, stat: Stat, bonus = 1) => {
+  GEAR[kind] = { id: kind, slot, emoji, name, zh, stat, bonus };
+};
+G("hydra", "head", "🪖", "Hydra-Scale Helm", "九头蛇鳞盔", "str");
+G("golem", "body", "👕", "Freshly Laundered Tunic", "洗得发亮的布衣", "dex");
+G("spirit", "trinket", "📿", "Locket of Missing", "思念吊坠", "cha");
+G("dragon", "weapon", "🗡️", "Deadline Blade", "截止日之刃", "str", 2);
+G("mimic", "body", "🧥", "Packing-Tape Cloak", "胶带披风", "con");
+G("basilisk", "trinket", "🪙", "Basilisk Coin", "蛇怪金币", "int");
+G("swarm", "hands", "🧤", "Debugger's Gloves", "除虫手套", "int");
+G("lich", "head", "🎓", "Lich's Cap of Learning", "巫妖学士帽", "int", 2);
+G("troll", "trinket", "🏅", "Troll-Slayer Medal", "屠魔奖章", "con");
+G("wyrm", "weapon", "🔧", "Wyrm Wrench", "屠龙扳手", "str");
+G("wraith", "trinket", "🔕", "Silencing Charm", "静音护符", "cha");
+G("kraken", "hands", "🧽", "Kraken-Grip Sponge", "海妖海绵", "dex");
+G("elemental", "weapon", "🧹", "Broom of Sweeping", "横扫扫帚", "dex");
+G("ogre", "trinket", "🗝️", "Appointment Key", "预约钥匙", "wis");
+G("banshee", "head", "🎧", "Banshee Earmuffs", "女妖耳罩", "cha");
+G("goblin", "weapon", "🥖", "Baguette of Plenty", "丰饶法棍", "dex");
+G("imp", "weapon", "🍳", "Frying Pan of Valor", "勇气平底锅", "con");
+G("slime", "hands", "🧤", "Slime-Proof Gloves", "防黏手套", "dex");
+G("mandrake", "head", "🌸", "Mandrake Crown", "曼德拉花冠", "wis");
+G("owl", "body", "🌙", "Moonweave Pajamas", "月光睡衣", "con", 2);
+G("shade", "trinket", "✨", "Shard of Shadow", "暗影碎片", "wis");
+
+/** Gear the hero wears, slot order. */
+export function worn(p: Player): Gear[] {
+  return SLOTS.map((s) => p.gear?.[s]).filter((id): id is string => !!id && !!GEAR[id]).map((id) => GEAR[id]);
+}
 
 // ---------- attributes: real wins raise D&D-style stats ----------
 
@@ -78,7 +116,11 @@ const STAT_LABEL: Record<Stat, [string, string]> = {
 export function stats(p: Player): Record<Stat, number> {
   const f = p.feats ?? {};
   const out = {} as Record<Stat, number>;
-  for (const k of STATS) out[k] = Math.min(20, 8 + (f[k] ?? 0) + (k === "con" ? p.streak : 0));
+  const g = worn(p);
+  for (const k of STATS) {
+    const fromGear = g.filter((x) => x.stat === k).reduce((a, x) => a + x.bonus, 0);
+    out[k] = Math.min(20, 8 + (f[k] ?? 0) + (k === "con" ? p.streak : 0) + fromGear);
+  }
   return out;
 }
 
@@ -103,7 +145,7 @@ export type Card = {
   kind: "encounter" | "victory" | "hero" | "reminder" | "dawn" | "menu";
   banner: string;
   monsters: CardMonster[];
-  hero: { level: number; title: string; into: number; need: number; streak: number; slain: number; gold?: number; name?: string; stats?: Record<Stat, number> };
+  hero: { level: number; title: string; into: number; need: number; streak: number; slain: number; gold?: number; name?: string; stats?: Record<Stat, number>; gear?: string[] };
   lines: string[];
 };
 export type Reply = { text: string; effect?: Effect; card?: Card };
@@ -216,14 +258,19 @@ function sheetText(p: Player): string {
   return (
     `${banner(S(p, "📜 CHARACTER SHEET", "📜 角色卡"))}\n` +
     `${heroName(p)} · Lv${level} ${titleFor(p, level)}\n${xpBar(p)}\n` +
-    `🔥 ${S(p, `Streak ${p.streak}`, `连胜 ${p.streak}`)} · ⚔️ ${S(p, `Slain ${p.slain}`, `击败 ${p.slain}`)} · 💰 ${gold(p)}g\n\n${rows}` +
+    `🔥 ${S(p, `Streak ${p.streak}`, `连胜 ${p.streak}`)} · ⚔️ ${S(p, `Slain ${p.slain}`, `击败 ${p.slain}`)} · 💰 ${gold(p)}g\n\n${rows}\n\n` +
+    `${S(p, "Equipment", "装备")}:\n` +
+    SLOTS.map((sl) => {
+      const g = p.gear?.[sl] ? GEAR[p.gear[sl]!] : undefined;
+      return `${S(p, SLOT_NAME[sl][0], SLOT_NAME[sl][1])}: ${g ? `${g.emoji} ${S(p, g.name, g.zh)} (${g.stat.toUpperCase()} +${g.bonus})` : "—"}`;
+    }).join("\n") +
     (p.name ? "" : S(p, `\n\n🗡️ Unnamed. Text "name Aria" to choose your name.`, "\n\n🗡️ 还没有名字。发「我叫 阿瑞亚」给自己起个名字。"))
   );
 }
 
 function heroCard(p: Player): Card["hero"] {
   const { level, into, need } = xpIntoLevel(p.xp);
-  return { level, title: title(level), into, need, streak: p.streak, slain: p.slain, gold: gold(p), name: p.name, stats: stats(p) };
+  return { level, title: title(level), into, need, streak: p.streak, slain: p.slain, gold: gold(p), name: p.name, stats: stats(p), gear: worn(p).map((g) => g.emoji) };
 }
 
 const cardMon = (m: Monster, dead = false): CardMonster => ({
@@ -936,6 +983,8 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
     const up = STAT_OF[m.kind] ?? "dex";
     lines.push(`⚔️ ${verb}${crit ? S(p, " 💥 CRITICAL HIT!", " 💥 暴击！") : ""}\n${m.emoji} ${mn(p, m)}  ${"▱".repeat(Math.max(m.level, 1))}  ${S(p, "defeated", "已击败")}\n+${xp} XP · 💰 +${loot}g · ${up.toUpperCase()} +1`);
     if (crit && !effect) effect = { type: "bubble", name: "slam" };
+    const drop = dropFor(p, m, ctx);
+    if (drop) lines.push(drop);
     win(p, ctx);
   }
   p.xp += gained;
@@ -959,6 +1008,23 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
   const shown = fallen.length ? [...fallen, ...p.monsters.map((m) => cardMon(m))] : targets.map((m) => cardMon(m));
   replies.push({ text: lines.join("\n"), effect, card: card(p, fallen.length ? "victory" : "encounter", bannerText, shown) });
   return { player: p, replies, intent: action };
+}
+
+/** About a third of victories drop the monster's gear (more for big ones). Better gear is worn at once; a spare is sold. */
+function dropFor(p: Player, m: Monster, ctx: Ctx): string | null {
+  const g = GEAR[m.kind];
+  if (!g || ctx.rng() >= 0.25 + 0.07 * Math.min(m.level, 5)) return null;
+  const nm = S(p, g.name, g.zh);
+  const cur = p.gear?.[g.slot] ? GEAR[p.gear[g.slot]!] : undefined;
+  if (cur && cur.bonus >= g.bonus) {
+    p.gold = gold(p) + 5;
+    return S(p, `🎁 It dropped ${g.emoji} ${nm}. You already wear ${cur.emoji} ${cur.name}, so you sell it: 💰 +5g`, `🎁 它掉落了 ${g.emoji} ${nm}。你已经穿着 ${cur.emoji} ${cur.zh}，于是卖掉了：💰 +5g`);
+  }
+  p.gear = { ...(p.gear ?? {}), [g.slot]: g.id };
+  return S(p,
+    `🎁 It dropped ${g.emoji} ${nm}! You put it on. ${g.stat.toUpperCase()} +${g.bonus} (${SLOT_NAME[g.slot][0].toLowerCase()})`,
+    `🎁 它掉落了 ${g.emoji} ${nm}！你穿上了。${g.stat.toUpperCase()} +${g.bonus}（${SLOT_NAME[g.slot][1]}）`,
+  );
 }
 
 function win(p: Player, ctx: Ctx) {

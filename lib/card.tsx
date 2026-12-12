@@ -110,6 +110,20 @@ function Portrait({ card, size = 170 }: { card: Card; size?: number }) {
         <Pips n={Math.round((h.into / h.need) * 8)} max={8} color={GOLD} size={11} />
       </div>
       <div style={{ display: "flex", fontSize: 16, marginTop: 14, color: GOLD }}>{`${h.gold ?? 0} G`}</div>
+      <GearRow gear={h.gear ?? []} />
+    </div>
+  );
+}
+
+/** Five equipment slots under the portrait; worn gear fills them. */
+function GearRow({ gear }: { gear: string[] }) {
+  return (
+    <div style={{ display: "flex", gap: 6, marginTop: 14 }}>
+      {Array.from({ length: 5 }, (_, i) => (
+        <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, background: gear[i] ? WIN : "transparent", border: `3px ${gear[i] ? "solid" : "dashed"} ${gear[i] ? LINE : DIM}`, borderRadius: 6 }}>
+          {gear[i] ? <div style={{ display: "flex", fontSize: 24, lineHeight: 1 }}>{gear[i]}</div> : null}
+        </div>
+      ))}
     </div>
   );
 }

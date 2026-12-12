@@ -30,6 +30,12 @@ Sent on START, and on `menu` / `0`, with a pixel menu card. A pending "which one
 | nothing | At 8:00 their time (only if active in the last 3 days): "━━ A NEW DAY ━━", overnight growth, the board, the easiest win. |
 | `STOP` | Silence until they text again. |
 
+## Gear
+
+Five slots: head, body, hands, weapon, trinket. About a third of victories drop the monster's gear (more for big ones):
+Tax Hydra → 🪖 Hydra-Scale Helm (STR +1), Laundry Golem → 👕 Freshly Laundered Tunic (DEX +1), Spirit of Missing → 📿 Locket of Missing (CHA +1), Deadline Dragon → 🗡️ Deadline Blade (STR +2).
+Better gear is worn at once; a spare sells for 5g. No extra commands. Shown on the character sheet and under the card portrait.
+
 ## Shop (every item does something real)
 
 | Item | Price | Effect |

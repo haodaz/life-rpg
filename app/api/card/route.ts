@@ -8,11 +8,11 @@ const SAMPLES: Record<string, Card> = {
   menu: {
     kind: "menu", banner: "THE SLEEPING DRAGON", monsters: [],
     lines: ["QUEST BOARD (3)", "CHARACTER", "MERCHANT", "PACK (1)", "TRAPS (1)", "GUIDE", "LANGUAGE"],
-    hero: { level: 2, title: "Wanderer", into: 20, need: 70, streak: 1, slain: 2, gold: 35, name: "Aria" },
+    hero: { level: 2, title: "Wanderer", into: 20, need: 70, streak: 1, slain: 2, gold: 35, name: "Aria", gear: ["🪖", "📿"] },
   },
   hero: {
     kind: "hero", banner: "HERO", monsters: [], lines: [],
-    hero: { level: 3, title: "Squire", into: 40, need: 90, streak: 3, slain: 9, gold: 55, name: "Aria", stats: { str: 11, dex: 13, con: 12, int: 9, wis: 12, cha: 10 } },
+    hero: { level: 3, title: "Squire", into: 40, need: 90, streak: 3, slain: 9, gold: 55, name: "Aria", stats: { str: 11, dex: 13, con: 12, int: 9, wis: 12, cha: 10 }, gear: ["🪖", "👕", "🧹", "📿"] },
   },
   encounter: {
     kind: "encounter", banner: "THREE MONSTERS APPEAR", lines: [],
