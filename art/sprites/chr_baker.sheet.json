@@ -1,0 +1,17 @@
+{
+ "name": "chr_baker",
+ "frameW": 128,
+ "frameH": 104,
+ "figureH": 96,
+ "perRow": 8,
+ "clips": [
+  {
+   "name": "F",
+   "idle": {
+    "src": "art/concepts/villagers.jpg",
+    "components": 5,
+    "index": 1
+   }
+  }
+ ]
+}

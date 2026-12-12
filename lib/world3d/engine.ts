@@ -9,10 +9,11 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { FH, FW, dragonSheet, heroSheet, keeperSheet, merchantSheet, villagerSheet, type Dir } from "./sprites";
+
 
 type Particles = { pts: THREE.Points; vel: Float32Array; life: Float32Array; spawn: (i: number, p: Float32Array) => void; drift: (i: number, p: Float32Array, v: Float32Array, dt: number, t: number) => void };
 type Wanderer = { a: Actor; target: [number, number] | null; wait: number };
+export type HeroKind = "hero_m" | "hero_f";
 
 export type SpaceId = "tavern" | "square";
 export type Hotspot = { id: string; label: string; x: number; z: number; y: number; standX: number; standZ: number; w: number; h: number; d: number; marker?: boolean };
@@ -24,38 +25,77 @@ export type WorldEvents = {
   onInteract: (id: string) => void;
 };
 
-const PX = 1 / 15; // world units per sprite pixel: hero about 1.8 units tall
+const PX = 1 / 48; // world units per sheet pixel: a 96px chibi stands 2 units tall
+const SFW = 128, SFH = 104; // world units per sprite pixel: hero about 1.8 units tall
 const SPEED = 2.6;
 const YAW = 0.66;
 const PITCH = 0.62;
 
+export type Dir5 = "F" | "FS" | "S" | "BS" | "B";
+type SheetJson = { frames: Record<string, { frame: { x: number; y: number; w: number; h: number } }>; meta: { size: { w: number; h: number }; frameTags: { name: string; from: number; to: number }[] } };
+type LoadedSheet = { tex: THREE.Texture; rects: { x: number; y: number; w: number; h: number }[]; tags: Map<string, [number, number]>; W: number; H: number };
+const sheetCache = new Map<string, Promise<LoadedSheet>>();
+/** A drago-style chibi sheet (128x104 frames, Idle_/Run_ clips per facing), built by scripts/build_sprite_sheet.mjs. */
+function loadSheet(name: string): Promise<LoadedSheet> {
+  let p = sheetCache.get(name);
+  if (!p) {
+    p = Promise.all([
+      fetch(`/sprites/${name}.json`).then((r) => r.json() as Promise<SheetJson>),
+      new THREE.TextureLoader().loadAsync(`/sprites/${name}.png`),
+    ]).then(([j, tex]) => {
+      tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false;
+      const rects = Object.values(j.frames).map((f) => f.frame);
+      const tags = new Map<string, [number, number]>(j.meta.frameTags.map((t) => [t.name, [t.from, t.to]]));
+      return { tex, rects, tags, W: j.meta.size.w, H: j.meta.size.h };
+    });
+    sheetCache.set(name, p);
+  }
+  return p;
+}
+
 class Actor {
   mesh: THREE.Mesh;
-  private tex: THREE.CanvasTexture;
-  dir: Dir = "down";
+  private tex: THREE.Texture | null = null;
+  private data: LoadedSheet | null = null;
+  private seed = Math.random() * 4;
+  dir: Dir5 = "F";
   flip = false;
-  pose = 0;
-  constructor(canvas: HTMLCanvasElement, scale = PX) {
-    this.tex = new THREE.CanvasTexture(canvas);
-    this.tex.magFilter = THREE.NearestFilter;
-    this.tex.minFilter = THREE.NearestFilter;
-    this.tex.colorSpace = THREE.SRGBColorSpace;
-    this.tex.repeat.set(1 / 3, 1 / 3);
-    const geo = new THREE.PlaneGeometry(FW * scale, FH * scale);
-    geo.translate(0, (FH * scale) / 2, 0);
-    const mat = new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
+  running = false;
+  constructor(name: string, scale = PX) {
+    const geo = new THREE.PlaneGeometry(SFW * scale, SFH * scale);
+    geo.translate(0, (SFH * scale) / 2 - 2 * scale, 0); // the sheet's ground row sits 2px above the frame bottom
+    const mat = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.renderOrder = 2;
-    this.frame();
+    this.mesh.visible = false;
+    loadSheet(name).then((d) => {
+      this.data = d;
+      this.tex = d.tex.clone();
+      this.tex.needsUpdate = true;
+      mat.map = this.tex;
+      mat.needsUpdate = true;
+      this.mesh.visible = true;
+    });
   }
-  frame() {
-    const row = this.dir === "down" ? 0 : this.dir === "up" ? 1 : 2;
-    // canvas rows go top to bottom; texture v goes bottom to top
-    this.tex.repeat.x = this.flip ? -1 / 3 : 1 / 3;
-    this.tex.offset.x = (this.pose + (this.flip ? 1 : 0)) / 3;
-    this.tex.offset.y = 1 - (row + 1) / 3;
+  update(t: number) {
+    const d = this.data, tex = this.tex;
+    if (!d || !tex) return;
+    const want = `${this.running ? "Run" : "Idle"}_${this.dir}`;
+    const [a, b] = d.tags.get(want) ?? d.tags.get(`Idle_${this.dir}`) ?? d.tags.get("Idle_F") ?? [0, 0];
+    const n = b - a + 1;
+    const i = a + (this.running ? Math.floor(t * 10) % n : Math.floor((t + this.seed) / 1.3) % n);
+    const r = d.rects[i];
+    tex.repeat.set((this.flip ? -r.w : r.w) / d.W, r.h / d.H);
+    tex.offset.set((r.x + (this.flip ? r.w : 0)) / d.W, 1 - (r.y + r.h) / d.H);
   }
-  dispose() { this.tex.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.geometry.dispose(); }
+  dispose() { this.tex?.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.geometry.dispose(); }
+}
+
+/** Facing among the five drawn views, from a move direction in camera space (sr: screen-right, sf: toward camera). */
+function facing(sr: number, sf: number): { dir: Dir5; flip: boolean } {
+  const a = Math.abs(Math.atan2(sr, sf)) * (180 / Math.PI); // 0 = toward camera, 180 = away
+  const dir: Dir5 = a < 22.5 ? "F" : a < 67.5 ? "FS" : a < 112.5 ? "S" : a < 157.5 ? "BS" : "B";
+  return { dir, flip: sr < 0 && dir !== "F" && dir !== "B" };
 }
 
 function shadowBlob(r: number) {
@@ -97,6 +137,7 @@ export class World {
   private half = { hw: 1, hh: 1 };
   private camAt = new THREE.Vector3();
   space: SpaceId = "tavern";
+  heroKind: HeroKind = "hero_m";
   paused = false;
 
   constructor(private el: HTMLElement, private ev: WorldEvents) {
@@ -130,7 +171,7 @@ export class World {
     this.clear();
     this.def = space === "tavern" ? this.buildTavern() : this.buildSquare();
     this.scene.background = new THREE.Color(this.def.fill);
-    this.hero = this.addActor(heroSheet());
+    this.hero = this.addActor(`chr_${this.heroKind}`);
     this.heroShadow = shadowBlob(0.42);
     this.root.add(this.heroShadow);
     let [sx, sz] = this.def.spawn;
@@ -164,6 +205,18 @@ export class World {
     ring.position.set(s.standX, 0.08, s.standZ);
     this.root.add(ring);
     this.guideRing = ring;
+  }
+
+  /** Switch between the hero and the heroine, keeping position. */
+  setHero(kind: HeroKind) {
+    if (kind === this.heroKind) return;
+    this.heroKind = kind;
+    const pos = this.hero.mesh.position.clone();
+    this.root.remove(this.hero.mesh);
+    this.hero.dispose();
+    this.actors = this.actors.filter((a) => a !== this.hero);
+    this.hero = this.addActor(`chr_${kind}`);
+    this.hero.mesh.position.copy(pos);
   }
 
   /** Walk to a hotspot and use it, as if it had been clicked. */
@@ -213,15 +266,15 @@ export class World {
     this.handles.push(h);
   }
 
-  private addActor(canvas: HTMLCanvasElement, scale = PX) {
-    const a = new Actor(canvas, scale);
+  private addActor(name: string, scale = PX) {
+    const a = new Actor(name, scale);
     this.root.add(a.mesh);
     this.actors.push(a);
     return a;
   }
 
-  private npc(canvas: HTMLCanvasElement, x: number, z: number, poses: number[], rate: number, scale = PX) {
-    const a = this.addActor(canvas, scale);
+  private npc(name: string, x: number, z: number, poses: number[], rate: number, scale = PX) {
+    const a = this.addActor(name, scale);
     a.mesh.position.set(x, 0.07, z);
     const s = shadowBlob(0.38);
     s.position.set(x, 0.075, z);
@@ -294,11 +347,11 @@ export class World {
     this.place(P.plant(), -4.45, 0.0625, 3.4);
     this.place(P.plant(), 4.45, 0.0625, 3.4);
     this.lights(0xfff0d6, 0xfff6e8, 0xc99a6b, [-2.4, 0.9, -2.7]);
-    this.npc(keeperSheet(), -0.15, -2.35, [0, 2], 1.1);
-    this.npc(merchantSheet(), -4.0, -0.6, [0, 2], 0.8);
-    this.npc(dragonSheet(), -2.4, -2.45, [0, 1], 0.55, PX * 0.85);
-    this.npc(villagerSheet({ top: "#6f8fb3", topS: "#55739a", hair: "#3b2a22" }), -3.35, 2.05, [0, 0, 0, 2], 0.5);
-    this.npc(villagerSheet({ top: "#d98b5f", topS: "#b86f48", hair: "#e3c27a", apron: "#f1e6cf" }), 2.05, 2.55, [0, 0, 2], 0.6);
+    this.npc("chr_keeper", -0.15, -2.35, [0, 2], 1.1);
+    this.npc("chr_merchant", -4.0, -0.6, [0, 2], 0.8);
+    this.npc("chr_dragon", -2.4, -2.45, [0, 1], 0.55, PX * 0.75);
+    this.npc("chr_clerk", -3.35, 2.05, [0, 0, 0, 2], 0.5);
+    this.npc("chr_baker", 2.05, 2.55, [0, 0, 2], 0.6);
     this.emberFx(-2.4, 0.5, -3.3);
     this.dustFx(-4.5, 4.5, -3.5, 3.5);
     const hs: Hotspot[] = [
@@ -347,9 +400,9 @@ export class World {
     this.place(P.bench(1.6), 2.6, 0.0625, -0.6, Math.PI / 2);
     this.place(P.fence(3), -4.8, 0.0625, 5.6);
     this.lights(0xfff3dc, 0xdff0ff, 0x9cc46a);
-    this.wander(villagerSheet({ top: "#b0322a", topS: "#8a2328", hair: "#7a4b2e", hat: "#e3c27a" }), -1.5, 2.6);
-    this.wander(villagerSheet({ top: "#7d9c6c", topS: "#5f7d52", hair: "#2b2320" }), 2.0, 3.6);
-    this.wander(villagerSheet({ top: "#8e6fb0", topS: "#6f5590", hair: "#e6e2d6", apron: "#f1e6cf" }), -3.0, -1.4);
+    this.npc("chr_farmer", -2.0, 3.0, [0], 1);
+    this.npc("chr_grandpa", 2.0, 0.5, [0], 1);
+    this.npc("chr_florist", -2.6, -2.2, [0], 1);
     this.fireflyFx(-6.5, 6.5, -3, 5.5);
     this.portalFx(4.6, 1.6);
     const hs: Hotspot[] = [
@@ -478,11 +531,7 @@ export class World {
     const dt = Math.min(0.05, this.clock.getDelta());
     const t = this.clock.elapsedTime;
     this.stepHero(dt, t);
-    for (const n of this.npcs) {
-      n.t += dt * n.rate;
-      n.a.pose = n.poses[Math.floor(n.t) % n.poses.length];
-      n.a.frame();
-    }
+    for (const n of this.npcs) n.a.update(t);
     for (const m of this.markers) { m.position.y = m.userData.base + Math.sin(t * 3) * 0.08; m.rotation.y = t * 2; }
     if (this.guideRing) { const k = 1 + Math.sin(t * 4) * 0.12; this.guideRing.scale.set(k, k, k); (this.guideRing.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(t * 4) * 0.3; }
     if (this.zoomT >= 0) {
@@ -510,8 +559,8 @@ export class World {
     const p = this.hero.mesh.position;
     const next = this.path[0];
     if (!next) {
-      this.hero.pose = 0;
-      this.hero.frame();
+      this.hero.running = false;
+      this.hero.update(t);
       this.heroShadow.position.set(p.x, 0.075, p.z);
       return;
     }
@@ -526,10 +575,9 @@ export class World {
     // facing, in camera space: right = (cos YAW, 0, -sin YAW), toward camera = (sin YAW, 0, cos YAW)
     const sr = dx * Math.cos(YAW) - dz * Math.sin(YAW);
     const sf = dx * Math.sin(YAW) + dz * Math.cos(YAW);
-    if (Math.abs(sf) > Math.abs(sr)) { this.hero.dir = sf > 0 ? "down" : "up"; this.hero.flip = false; }
-    else { this.hero.dir = "side"; this.hero.flip = sr < 0; }
-    this.hero.pose = 1 + (Math.floor(t * 8) % 2);
-    this.hero.frame();
+    Object.assign(this.hero, facing(sr, sf));
+    this.hero.running = true;
+    this.hero.update(t);
     this.heroShadow.position.set(p.x, 0.075, p.z);
   }
 
@@ -656,8 +704,8 @@ export class World {
     this.root.add(m);
   }
 
-  private wander(canvas: HTMLCanvasElement, x: number, z: number) {
-    const a = this.addActor(canvas);
+  private wander(name: string, x: number, z: number) {
+    const a = this.addActor(name);
     a.mesh.position.set(x, 0.07, z);
     this.wanderers.push({ a, target: null, wait: Math.random() * 3 });
   }
@@ -666,7 +714,7 @@ export class World {
     const p = w.a.mesh.position;
     if (!w.target) {
       w.wait -= dt;
-      w.a.pose = 0; w.a.frame();
+      w.a.running = false; w.a.update(t);
       if (w.wait > 0) return;
       const b = this.def.bounds;
       for (let k = 0; k < 10; k++) {
@@ -683,9 +731,9 @@ export class World {
     if (d < st) { p.x = w.target[0]; p.z = w.target[1]; w.target = null; return; }
     p.x += (dx / d) * st; p.z += (dz / d) * st;
     const sr = dx * Math.cos(YAW) - dz * Math.sin(YAW), sf = dx * Math.sin(YAW) + dz * Math.cos(YAW);
-    if (Math.abs(sf) > Math.abs(sr)) { w.a.dir = sf > 0 ? "down" : "up"; w.a.flip = false; } else { w.a.dir = "side"; w.a.flip = sr < 0; }
-    w.a.pose = 1 + (Math.floor(t * 6) % 2);
-    w.a.frame();
+    Object.assign(w.a, facing(sr, sf));
+    w.a.running = true;
+    w.a.update(t);
   }
 
   /** Follow mode: keep the hero near the middle of the screen. */

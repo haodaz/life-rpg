@@ -1,0 +1,17 @@
+{
+ "name": "chr_keeper",
+ "frameW": 128,
+ "frameH": 104,
+ "figureH": 96,
+ "perRow": 8,
+ "clips": [
+  {
+   "name": "F",
+   "idle": {
+    "src": "art/concepts/keeper_turn.jpg",
+    "components": 5,
+    "index": 0
+   }
+  }
+ ]
+}

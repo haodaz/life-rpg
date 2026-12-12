@@ -1,0 +1,18 @@
+{
+ "name": "chr_dragon",
+ "frameW": 128,
+ "frameH": 104,
+ "figureH": 70,
+ "perRow": 8,
+ "clips": [
+  {
+   "name": "F",
+   "idle": {
+    "src": "art/concepts/dragon.jpg",
+    "components": 2,
+    "index": 0
+   }
+  }
+ ],
+ "anchor": "center"
+}

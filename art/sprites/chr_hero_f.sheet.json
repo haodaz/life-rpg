@@ -1,0 +1,94 @@
+{
+ "name": "chr_hero_f",
+ "frameW": 128,
+ "frameH": 104,
+ "figureH": 96,
+ "perRow": 8,
+ "clips": [
+  {
+   "name": "F",
+   "idle": {
+    "src": "art/concepts/split/hero_f_0.png",
+    "cols": 1,
+    "rows": 1,
+    "isolate": true,
+    "widen": 0
+   },
+   "run": {
+    "src": "art/concepts/dir/hero_f_run_f.jpg",
+    "cols": 3,
+    "rows": 2,
+    "mirror": false,
+    "fps": 10
+   }
+  },
+  {
+   "name": "FS",
+   "idle": {
+    "src": "art/concepts/split/hero_f_1.png",
+    "cols": 1,
+    "rows": 1,
+    "isolate": true,
+    "widen": 0
+   },
+   "run": {
+    "src": "art/concepts/dir/hero_f_run_f.jpg",
+    "cols": 3,
+    "rows": 2,
+    "mirror": false,
+    "fps": 10
+   }
+  },
+  {
+   "name": "S",
+   "idle": {
+    "src": "art/concepts/split/hero_f_2.png",
+    "cols": 1,
+    "rows": 1,
+    "isolate": true,
+    "widen": 0
+   },
+   "run": {
+    "src": "art/concepts/dir/hero_f_run_s.jpg",
+    "cols": 3,
+    "rows": 2,
+    "mirror": false,
+    "fps": 10
+   }
+  },
+  {
+   "name": "BS",
+   "idle": {
+    "src": "art/concepts/split/hero_f_3.png",
+    "cols": 1,
+    "rows": 1,
+    "isolate": true,
+    "widen": 0
+   },
+   "run": {
+    "src": "art/concepts/dir/hero_f_run_b.jpg",
+    "cols": 3,
+    "rows": 2,
+    "mirror": false,
+    "fps": 10
+   }
+  },
+  {
+   "name": "B",
+   "idle": {
+    "src": "art/concepts/split/hero_f_4.png",
+    "cols": 1,
+    "rows": 1,
+    "isolate": true,
+    "widen": 0
+   },
+   "run": {
+    "src": "art/concepts/dir/hero_f_run_b.jpg",
+    "cols": 3,
+    "rows": 2,
+    "mirror": false,
+    "fps": 10
+   }
+  }
+ ]
+}

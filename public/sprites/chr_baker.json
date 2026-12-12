@@ -1,0 +1,64 @@
+{
+  "frames": {
+    "Idle_F_0": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 104
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 104
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 104
+      },
+      "duration": 1300
+    },
+    "Idle_F_1": {
+      "frame": {
+        "x": 129,
+        "y": 0,
+        "w": 128,
+        "h": 104
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 104
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 104
+      },
+      "duration": 1300
+    }
+  },
+  "meta": {
+    "app": "drago build_sprite_sheet",
+    "image": "chr_baker.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 1031,
+      "h": 104
+    },
+    "scale": "1",
+    "frameTags": [
+      {
+        "name": "Idle_F",
+        "from": 0,
+        "to": 1,
+        "direction": "forward"
+      }
+    ]
+  }
+}

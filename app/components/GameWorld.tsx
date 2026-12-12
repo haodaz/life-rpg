@@ -2,7 +2,7 @@
 // The site IS the game: a walkable tavern and village square. A four-step first visit leads the way
 // (Keeper → quest board → Realm Gate → your phone); everything else opens when you walk up to it.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SpaceId, World } from "@/lib/world3d/engine";
+import type { HeroKind, SpaceId, World } from "@/lib/world3d/engine";
 import Panel from "./Panel";
 import Talk from "./Talk";
 import { art } from "@/lib/world";
@@ -27,6 +27,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
   const [call, setCall] = useState<{ x: number; y: number } | null>(null);
   const [finale, setFinale] = useState(false);
   const doneRef = useRef<StepId[]>([]);
+  const [hero, setHeroKind] = useState<HeroKind>("hero_m");
 
   const current = STEPS.find((s) => !done.includes(s.id)) ?? null;
 
@@ -59,6 +60,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
         },
       });
       world.current = w;
+      try { const k = localStorage.getItem("lrpg-hero"); if (k === "hero_f" || k === "hero_m") { w.setHero(k); setHeroKind(k); } } catch {}
       setReady(true);
       if (first) {
         w.intro();
@@ -100,6 +102,12 @@ export default function GameWorld({ sms }: { sms: string | null }) {
     if (current.where === space) w.walkToSpot(current.id);
     else w.walkToSpot(space === "tavern" ? "door" : "tavern");
   };
+  const swapHero = () => {
+    const k: HeroKind = hero === "hero_m" ? "hero_f" : "hero_m";
+    world.current?.setHero(k);
+    setHeroKind(k);
+    try { localStorage.setItem("lrpg-hero", k); } catch {}
+  };
   const skipGuide = () => { (["keeper", "board", "gate", "start"] as StepId[]).forEach(mark); setCall(null); };
 
   return (
@@ -136,6 +144,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
       <nav className="hud-bottom">
         <button className={space === "tavern" ? "on" : ""} onClick={() => travel("tavern")}>🍺 Tavern</button>
         <button className={space === "square" ? "on" : ""} onClick={() => travel("square")}>🏘️ Hearthmoor</button>
+        <button onClick={swapHero} title="Switch hero">{hero === "hero_m" ? "🗡️ Hero ⇄ Heroine" : "🗡️ Heroine ⇄ Hero"}</button>
         <button onClick={() => setOpen("keeper")}>🏮 Story</button>
         <button onClick={() => setOpen("guide")}>📜 Guide</button>
       </nav>
