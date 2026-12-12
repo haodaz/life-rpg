@@ -42,7 +42,9 @@ class SupabaseStore implements Store {
   kind = "supabase";
   constructor(private url: string, private key: string) {}
   private h(extra: Record<string, string> = {}) {
-    return { apikey: this.key, Authorization: `Bearer ${this.key}`, "Content-Type": "application/json", ...extra };
+    // New "sb_secret_" keys go in apikey only; legacy service_role JWTs also go in Authorization.
+    const auth: Record<string, string> = this.key.startsWith("eyJ") ? { Authorization: `Bearer ${this.key}` } : {};
+    return { apikey: this.key, ...auth, "Content-Type": "application/json", ...extra };
   }
   async get<T>(key: string) {
     const r = await fetch(`${this.url}/rest/v1/kv?key=eq.${encodeURIComponent(key)}&select=value`, { headers: this.h(), cache: "no-store" });
