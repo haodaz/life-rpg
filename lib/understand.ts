@@ -1,0 +1,78 @@
+// The model reads messages the rules are unsure about (free-form to-dos, questions, any language)
+// and says what the player meant. The engine then plays that move. Rules stay the fallback.
+import type { Lang, Parsed, Player } from "./engine";
+
+const SYSTEM = `You read one text message sent to "Life RPG", an iMessage game where a player's real to-dos become monsters.
+Decide what the player means and reply with ONLY one JSON object, no prose:
+- New tasks to add: {"type":"todos","items":["...", "..."]}. One short item per task, in the player's words and language. Keep any time with its task ("laundry at 7pm", "晚上7点洗衣服"). Drop filler like "I need to".
+- They finished a task: {"type":"done","target":"<task words or board number>"}
+- They did one step of a task: {"type":"hit","target":"..."}
+- They are putting a task off: {"type":"skip","target":"..."}
+- A game command: {"type":"command","command":"menu|status|shop|bag|traps|help|lang_zh|lang_en|lang_ask"}  (asking to change or pick the language is lang_ask, or lang_zh / lang_en when they name one)
+- Anything else (a question, small talk, feelings): {"type":"question","answer":"..."} where answer is 1-2 short sentences, warm, as the game's guide, written in the answer language given. You cannot see weather, news, calendars or the internet: say so plainly instead of guessing. Never invent game features. Steer back to the game: suggest texting a to-do, or "menu".
+Never treat a question as a task.
+Game features, for answering questions: to-dos become monsters with levels; big ones split into 3 steps ("hit tax" cuts one); "laundry at 7pm" sets a reminder trap; "laundry done" defeats it for XP and gold; a shop with a 25-minute focus timer, a step-splitting scroll, a rest shield and a real-life treat; a morning report at 8am; English and Chinese ("中文" / "English").`;
+
+export type Understood = { intent: Parsed; answer?: string } | null;
+
+export async function understand(text: string, p: Player | null, timeoutMs = 3500): Promise<Understood> {
+  const base = process.env.LLM_BASE_URL;
+  const key = process.env.LLM_API_KEY;
+  const model = process.env.LLM_MODEL;
+  if (!base || !key || !model) return null;
+  const lang: Lang = p?.lang ?? "en";
+  const board = (p?.monsters ?? []).map((m, i) => `${i + 1}. ${m.task}`).join("; ") || "(empty)";
+  try {
+    const r = await fetch(base.replace(/\/$/, "") + "/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        max_tokens: 200,
+        messages: [
+          { role: "system", content: SYSTEM },
+          { role: "user", content: `Board: ${board}\nAnswer language: ${/[\u3400-\u9fff]/.test(text) || (lang === "zh" && !/[a-z]{3}/i.test(text)) ? "Simplified Chinese" : "English"}\nMessage: ${text}` },
+        ],
+      }),
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const out: string = j.choices?.[0]?.message?.content ?? "";
+    const o = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
+    return toIntent(o);
+  } catch {
+    return null;
+  }
+}
+
+const COMMANDS: Record<string, Parsed> = {
+  menu: { t: "menu" }, status: { t: "status" }, shop: { t: "shop" }, bag: { t: "bag" }, traps: { t: "traps" }, help: { t: "help" },
+  lang_zh: { t: "lang", to: "zh" }, lang_en: { t: "lang", to: "en" }, lang_ask: { t: "lang", to: null },
+};
+
+export function toIntent(o: { type?: string; items?: unknown; target?: unknown; command?: unknown; answer?: unknown }): Understood {
+  switch (o?.type) {
+    case "todos": {
+      const items = Array.isArray(o.items) ? o.items.map((x) => String(x).trim()).filter(Boolean).slice(0, 8) : [];
+      return items.length ? { intent: { t: "todos", text: items.join("\n") } } : null;
+    }
+    case "done":
+    case "hit":
+    case "skip": {
+      const target = typeof o.target === "string" && o.target.trim() ? o.target.trim() : null;
+      return { intent: { t: "act", action: o.type, target } };
+    }
+    case "command": {
+      const c = COMMANDS[String(o.command)];
+      return c ? { intent: c } : null;
+    }
+    case "question": {
+      const answer = typeof o.answer === "string" ? o.answer.trim().slice(0, 300) : "";
+      return { intent: { t: "question", text: "" }, answer: answer || undefined };
+    }
+    default:
+      return null;
+  }
+}

@@ -1,0 +1,111 @@
+// One turn end to end: load the hero, fetch model steps if needed, play, save, mirror.
+// Shared by the Linq webhook and /api/brain. Also the clock that springs traps and sends morning reports.
+import { morningReport, play, ruleIntent, splitTodos, todoPreview, trapMessage, type Outcome, type Player, type Reply } from "./engine";
+import { understand } from "./understand";
+import { parseWhen } from "./when";
+import { spawnFor } from "./bestiary";
+import { modelSteps } from "./steps";
+import { addTurn, getStore } from "./store";
+import { redact } from "./privacy";
+
+export type TurnResult = Outcome & { ms: number; isNewPlayer: boolean; firstToday: boolean; model: boolean };
+
+const ROSTER = "roster"; // players reachable by iMessage: { [playerKey]: chatId }
+
+export async function takeTurn(opts: { playerKey: string; text: string; mirror: string | null; chatId?: string; now?: Date }): Promise<TurnResult> {
+  const t0 = Date.now();
+  const store = getStore();
+  const key = `player:${opts.playerKey}`;
+  const prev = await store.get<Player>(key);
+  const now = opts.now ?? new Date();
+
+  // When the rules would read the message as new to-dos or a question, let the model say what it means
+  // (free-form lists, any language, questions that must not become monsters). Falls back to the rules.
+  const rule = ruleIntent(opts.text);
+  const got = rule === "todos" || rule === "question" ? await understand(opts.text, prev) : null;
+
+  // Big new monsters get model-written steps, fetched in parallel, capped at a few seconds.
+  const steps = new Map<string, string[]>();
+  const items = got ? (got.intent.t === "todos" ? splitTodos(got.intent.text) : []) : todoPreview(opts.text);
+  const heavy = items.map((t) => parseWhen(t, now, prev?.tz ?? "America/New_York")?.rest || t).filter((t) => spawnFor(t).level >= 3).slice(0, 3);
+  if (heavy.length) {
+    const res = await Promise.all(heavy.map((t) => modelSteps(t, 4500, prev?.lang)));
+    heavy.forEach((t, i) => res[i] && steps.set(t, res[i]!));
+  }
+
+  const outcome = play(prev, opts.playerKey, opts.text, {
+    now, rng: Math.random, stepsFor: (t) => steps.get(t), intent: got?.intent, answer: got?.answer,
+  });
+  if (opts.chatId) outcome.player.chatId = opts.chatId;
+  await store.set(key, outcome.player);
+  if (opts.chatId && (!prev || prev.chatId !== opts.chatId)) {
+    const roster = (await store.get<Record<string, string>>(ROSTER)) ?? {};
+    roster[opts.playerKey] = opts.chatId;
+    await store.set(ROSTER, roster);
+  }
+  const ms = Date.now() - t0;
+  if (opts.mirror) await mirror(opts.mirror, opts.playerKey, opts.text, outcome.replies, ms, outcome.intent, now);
+  return { ...outcome, ms, isNewPlayer: !prev, firstToday: !prev || prev.day !== outcome.player.day, model: !!got };
+}
+
+async function mirror(list: string, playerKey: string, text: string, replies: Reply[], ms: number, intent: string, now: Date) {
+  await addTurn(
+    { at: now.toISOString(), player: playerKey.slice(0, 8), in: redact(text).slice(0, 200), out: replies.map((r) => redact(r.text)), ms, intent },
+    list,
+  );
+}
+
+/**
+ * The clock. Springs due traps and sends 8am reports, only to players who texted us first
+ * and have not opted out. `send` does the actual delivery so this stays testable.
+ */
+export async function tick(send: (chatId: string, r: Reply) => Promise<boolean>, now = new Date()) {
+  const store = getStore();
+  const roster = (await store.get<Record<string, string>>(ROSTER)) ?? {};
+  const sent: string[] = [];
+  for (const [playerKey, chatId] of Object.entries(roster)) {
+    const key = `player:${playerKey}`;
+    let p = await store.get<Player>(key);
+    if (!p || p.optedOut) continue;
+    const ctx = { now, rng: Math.random };
+    const due = (p.reminders ?? []).filter((r) => Date.parse(r.at) <= now.getTime());
+    let changed = false;
+    for (const r of due) {
+      const reply = trapMessage(p, r, ctx);
+      // Drop the trap whether or not it sends; a trap 2 hours late is worse than none.
+      p.reminders = (p.reminders ?? []).filter((x) => x.id !== r.id);
+      changed = true;
+      if (reply && now.getTime() - Date.parse(r.at) < 2 * 3600_000 && (await send(chatId, reply))) {
+        sent.push(`trap:${playerKey.slice(0, 8)}`);
+        await mirror("turns", playerKey, "(trap)", [reply], 0, "trap", now);
+      }
+    }
+    // Morning reports only for heroes active in the last 3 days, so the line never nags a quiet player.
+    const active = p.lastSeen && now.getTime() - Date.parse(p.lastSeen) < 3 * 86_400_000;
+    const report = active ? morningReport(p, ctx) : null;
+    if (report) {
+      p = report.player;
+      changed = true;
+      if (await send(chatId, report.reply)) {
+        sent.push(`dawn:${playerKey.slice(0, 8)}`);
+        await mirror("turns", playerKey, "(morning)", [report.reply], 0, "dawn", now);
+      }
+    }
+    if (changed) await store.set(key, p);
+  }
+  return sent;
+}
+
+/** Real-user counter for Merry Shipmas. Only called for real inbound Linq messages. */
+export async function pingMerryShipmas(hashedPersonId: string): Promise<void> {
+  const key = process.env.MS_INGEST_KEY;
+  if (!key) return;
+  try {
+    await fetch("https://app.merryshipmas.com/api/v1/public/users", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ hashed_person_id: hashedPersonId, channel: "linq" }),
+      signal: AbortSignal.timeout(4000),
+    });
+  } catch { /* never block the game on telemetry */ }
+}

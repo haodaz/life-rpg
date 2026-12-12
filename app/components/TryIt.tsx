@@ -1,0 +1,88 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+
+type Bubble = { me?: boolean; text: string; img?: string };
+
+const CHIPS = ["menu", "laundry at 7pm, tax form, call mom", "yes", "laundry done", "hit tax", "can I change the language?", "晚上8点洗碗，交论文"];
+
+function newSession() {
+  return "web-" + Math.random().toString(36).slice(2, 10);
+}
+
+export default function TryIt() {
+  const [session, setSession] = useState("");
+  const [thread, setThread] = useState<Bubble[]>([]);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let s = "";
+    try { s = localStorage.getItem("lrpg-session") || ""; } catch {}
+    if (!s) {
+      s = newSession();
+      try { localStorage.setItem("lrpg-session", s); } catch {}
+    }
+    setSession(s);
+  }, []);
+
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [thread, busy]);
+
+  async function send(msg: string) {
+    if (!msg.trim() || busy) return;
+    setBusy(true);
+    setText("");
+    setThread((t) => [...t, { me: true, text: msg }]);
+    try {
+      const r = await fetch("/api/brain", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: msg, session }) });
+      const j = await r.json();
+      const raw: { text: string; card?: unknown }[] = j.turns?.[0]?.replies ?? [];
+      const replies: Bubble[] = await Promise.all(
+        raw.map(async (x) => {
+          if (!x.card) return { text: x.text };
+          try {
+            const img = await fetch("/api/card", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(x.card) });
+            return { text: x.text, img: img.ok ? URL.createObjectURL(await img.blob()) : undefined };
+          } catch { return { text: x.text }; }
+        }),
+      );
+      setThread((t) => [...t, ...(replies.length ? replies : [{ text: j.error || "(no reply)" }])]);
+    } catch {
+      setThread((t) => [...t, { text: "Connection lost. Try again." }]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function reset() {
+    const s = newSession();
+    try { localStorage.setItem("lrpg-session", s); } catch {}
+    setSession(s);
+    setThread([]);
+  }
+
+  return (
+    <div className="try">
+      <div className="thread try-thread" ref={box}>
+        {thread.length === 0 && <div className="empty">Type START, or tap a line below.</div>}
+        {thread.map((b, i) => (
+          <div key={i} className={b.me ? "bubble me" : "bubble them"}>
+            {b.img && <img className="card-img" src={b.img} alt="Battle card" />}
+            {b.text}
+          </div>
+        ))}
+        {busy && <div className="bubble them typing">•••</div>}
+      </div>
+      <div className="chips">
+        {CHIPS.map((c) => <button key={c} onClick={() => send(c)} disabled={busy}>{c}</button>)}
+      </div>
+      <form className="composer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="iMessage" aria-label="Message" maxLength={300} />
+        <button type="submit" disabled={busy || !text.trim()}>Send</button>
+      </form>
+      <button className="link" onClick={reset}>New hero</button>
+    </div>
+  );
+}

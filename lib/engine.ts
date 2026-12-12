@@ -1,0 +1,1065 @@
+// The game engine: (player state, message, time) -> (new state, replies).
+// Pure and synchronous so it answers in milliseconds; storage, the model and sending live elsewhere.
+// Speaks English and Chinese (player.lang); battle cards stay English (pixel font).
+
+import { growthLine, growthLineZh, hasCJK, spawnFor, stem, words, type Kind } from "./bestiary";
+import { templateSteps } from "./steps";
+import { clock, clockZh, parseWhen, wall, whenLabel, whenLabelZh } from "./when";
+
+export type Lang = "en" | "zh";
+
+export type Monster = {
+  id: number;
+  task: string;
+  name: string; // English name (cards use it)
+  zh?: string; // Chinese name
+  emoji: string;
+  kind: Kind;
+  level: number; // also its HP in pips
+  grown: number; // nights survived
+  born: string; // day key
+  steps?: string[]; // heads to cut, for big monsters
+  cut?: number; // heads already cut
+  shielded?: boolean; // won't grow tonight
+};
+
+export type Reminder = { id: number; monsterId: number | null; label: string; at: string; kind?: "trap" | "focus" };
+
+export type Pending =
+  | { action: "done" | "hit" | "skip"; ids: number[] }
+  | { action: "remind"; monsterId: number; at: string };
+
+export type Player = {
+  id: string; // hashed handle, never the raw number
+  createdAt: string;
+  xp: number; // total XP
+  monsters: Monster[];
+  nextId: number;
+  slain: number;
+  day: string; // last day we saw them (YYYY-MM-DD in their time zone)
+  lastWinDay: string | null;
+  streak: number;
+  winsToday: number;
+  optedOut: boolean;
+  pending: Pending | null;
+  tz: string;
+  tzTold?: boolean;
+  chatId?: string | null;
+  reminders?: Reminder[];
+  lastSeen?: string; // ISO
+  lastReport?: string; // day key of the last morning report
+  gold?: number;
+  bag?: Record<string, number>;
+  menu?: "main" | "shop" | "bag" | "lang" | null;
+  lang?: Lang;
+  langSet?: boolean; // chose a language on purpose; don't auto-switch
+};
+
+// ---------- shop: every item does something real ----------
+
+export type Item = { id: string; emoji: string; name: string; zh: string; price: number; what: string; whatZh: string };
+export const ITEMS: Item[] = [
+  { id: "potion", emoji: "🧪", name: "Focus Potion", zh: "专注药水", price: 15, what: "25-minute focus timer. I text you when it wears off.", whatZh: "25 分钟专注计时，到点我发消息给你。" },
+  { id: "scroll", emoji: "📜", name: "Scroll of Splitting", zh: "分裂卷轴", price: 10, what: "Splits any monster into 3 small steps.", whatZh: "把任何怪物拆成 3 个小步骤。" },
+  { id: "shield", emoji: "🛡️", name: "Rest Shield", zh: "休息之盾", price: 20, what: "One monster won't grow tonight. Rest is allowed.", whatZh: "选一只怪物今晚不长大。休息也是允许的。" },
+  { id: "treat", emoji: "🍩", name: "Real Treat", zh: "真实奖励", price: 40, what: "A real-life reward. Go get that coffee, you earned it.", whatZh: "现实里的奖励：去买那杯咖啡，你值得。" },
+];
+
+export type Effect = { type: "screen" | "bubble"; name: string };
+
+export type CardMonster = { emoji: string; name: string; level: number; max: number; dead?: boolean; heads?: number; cut?: number };
+export type Card = {
+  kind: "encounter" | "victory" | "hero" | "reminder" | "dawn" | "menu";
+  banner: string;
+  monsters: CardMonster[];
+  hero: { level: number; title: string; into: number; need: number; streak: number; slain: number; gold?: number };
+  lines: string[];
+};
+export type Reply = { text: string; effect?: Effect; card?: Card };
+export type Outcome = { player: Player; replies: Reply[]; intent: string };
+
+/**
+ * `answer`: a model-written reply to a question. `intent`: what the model understood the message to mean,
+ * used instead of the rules when present (the rules still run when the model is off or slow).
+ */
+export type Ctx = { now: Date; rng: () => number; stepsFor?: (task: string) => string[] | undefined; answer?: string; intent?: Parsed };
+
+const MAX_BOARD = 12;
+const MAX_LEVEL = 9;
+const DEFAULT_TZ = "America/New_York";
+
+const isZh = (p: Player) => p.lang === "zh";
+/** Pick the line in the player's language. */
+const S = (p: Player, en: string, zh: string) => (isZh(p) ? zh : en);
+
+// ---------- hero math ----------
+
+export function xpToNext(level: number): number {
+  return 50 + 20 * (level - 1);
+}
+
+export function xpIntoLevel(total: number): { level: number; into: number; need: number } {
+  let level = 1;
+  let xp = total;
+  while (xp >= xpToNext(level)) {
+    xp -= xpToNext(level);
+    level += 1;
+  }
+  return { level, into: xp, need: xpToNext(level) };
+}
+
+export function levelFromXp(xp: number): number {
+  return xpIntoLevel(xp).level;
+}
+
+export function title(level: number): string {
+  if (level >= 12) return "Legend";
+  if (level >= 8) return "Champion";
+  if (level >= 5) return "Knight";
+  if (level >= 3) return "Squire";
+  return "Wanderer";
+}
+
+const TITLE_ZH: Record<string, string> = { Legend: "传奇", Champion: "勇者", Knight: "骑士", Squire: "侍从", Wanderer: "流浪者" };
+const titleFor = (p: Player, level: number) => (isZh(p) ? TITLE_ZH[title(level)] : title(level));
+
+// ---------- days ----------
+
+export function dayKey(now: Date, tz: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86_400_000);
+}
+
+export function newPlayer(id: string, ctx: Ctx, tz = DEFAULT_TZ): Player {
+  return {
+    id, createdAt: ctx.now.toISOString(), xp: 0, monsters: [], nextId: 1, slain: 0,
+    day: dayKey(ctx.now, tz), lastWinDay: null, streak: 0, winsToday: 0, optedOut: false,
+    pending: null, tz, chatId: null, reminders: [], gold: 10, bag: { potion: 1 }, menu: null, lang: "en",
+  };
+}
+
+// ---------- the look: bars, banners, cards ----------
+
+export function bar(filled: number, total: number, on = "▰", off = "▱"): string {
+  const f = Math.max(0, Math.min(total, Math.round(filled)));
+  return on.repeat(f) + off.repeat(Math.max(0, total - f));
+}
+
+export const banner = (s: string) => `━━ ${s} ━━`;
+
+/** A monster's name in the player's language. */
+const mn = (p: Player, m: Monster) => (isZh(p) && m.zh ? m.zh : m.name);
+const tag = (p: Player, m: Monster) => `${m.emoji} ${mn(p, m)} Lv${m.level}`;
+const row = (p: Player, m: Monster) => `${tag(p, m)}  ${"▰".repeat(m.level)}`;
+const itemName = (p: Player, it: Item) => S(p, it.name, it.zh);
+const when = (p: Player, at: Date, now: Date) => (isZh(p) ? whenLabelZh(at, now, p.tz) : whenLabel(at, now, p.tz));
+const clk = (p: Player, at: Date) => (isZh(p) ? clockZh(at, p.tz) : clock(at, p.tz));
+
+function boardText(p: Player): string {
+  return p.monsters.map((m, i) => `${i + 1}. ${row(p, m)}${nextHead(m) ? `\n    ↳ ${S(p, "next", "下一步")}: ${nextHead(m)}` : ""}`).join("\n");
+}
+
+function nextHead(m: Monster): string | null {
+  if (!m.steps?.length) return null;
+  return m.steps[m.cut ?? 0] ?? null;
+}
+
+function xpBar(p: Player): string {
+  const { into, need } = xpIntoLevel(p.xp);
+  return `XP ${bar((into / need) * 10, 10)} ${into}/${need}`;
+}
+
+function heroLine(p: Player): string {
+  const { level } = xpIntoLevel(p.xp);
+  const streak = p.streak > 0 ? S(p, `  🔥${p.streak}-day streak`, `  🔥连胜 ${p.streak} 天`) : "";
+  return `🛡️ ${S(p, "Hero", "英雄")} Lv${level} · ${titleFor(p, level)}${streak}\n${xpBar(p)}`;
+}
+
+function heroCard(p: Player): Card["hero"] {
+  const { level, into, need } = xpIntoLevel(p.xp);
+  return { level, title: title(level), into, need, streak: p.streak, slain: p.slain, gold: gold(p) };
+}
+
+const cardMon = (m: Monster, dead = false): CardMonster => ({
+  emoji: m.emoji, name: m.name, level: m.level, max: Math.max(m.level, 5), dead,
+  heads: m.steps?.length, cut: m.cut ?? 0,
+});
+
+function card(p: Player, kind: Card["kind"], bannerText: string, monsters: CardMonster[], lines: string[] = []): Card {
+  return { kind, banner: bannerText, monsters: monsters.slice(0, 4), hero: heroCard(p), lines };
+}
+
+function gold(p: Player): number { return p.gold ?? 0; }
+
+function menuText(p: Player): string {
+  const { level } = xpIntoLevel(p.xp);
+  const bagCount = Object.values(p.bag ?? {}).reduce((a, b) => a + b, 0);
+  const traps = (p.reminders ?? []).length;
+  if (isZh(p)) {
+    return (
+      `${banner("人生 RPG")}\n🛡️ 英雄 Lv${level} ${titleFor(p, level)} · 💰 ${gold(p)}g\n\n` +
+      `1. ⚔️ 任务板 (${p.monsters.length})\n` +
+      `2. 🧍 英雄状态\n` +
+      `3. 🏪 商店\n` +
+      `4. 🎒 背包 (${bagCount})\n` +
+      `5. 🪤 陷阱 (${traps})\n` +
+      `6. 📖 战斗指南\n` +
+      `7. 🌐 语言 Language\n\n` +
+      `回一个数字，或者直接发你要做的事。`
+    );
+  }
+  return (
+    `${banner("LIFE RPG")}\n🛡️ Hero Lv${level} ${title(level)} · 💰 ${gold(p)}g\n\n` +
+    `1. ⚔️ Quest board (${p.monsters.length})\n` +
+    `2. 🧍 Hero status\n` +
+    `3. 🏪 Shop\n` +
+    `4. 🎒 Bag (${bagCount})\n` +
+    `5. 🪤 Traps (${traps})\n` +
+    `6. 📖 How to fight\n` +
+    `7. 🌐 Language 语言\n\n` +
+    `Reply a number, or just text your to-dos.`
+  );
+}
+
+/** The menu as a pixel card: an old RPG command window. Labels stay English (pixel font). */
+function menuCard(p: Player): Card {
+  const bagCount = Object.values(p.bag ?? {}).reduce((a, b) => a + b, 0);
+  return card(p, "menu", "LIFE RPG", [], [
+    `QUEST BOARD (${p.monsters.length})`, "HERO STATUS", "SHOP", `BAG (${bagCount})`, `TRAPS (${(p.reminders ?? []).length})`, "HOW TO FIGHT", "LANGUAGE",
+  ]);
+}
+
+const menuReply = (p: Player, prefix = ""): Reply => ({ text: prefix + menuText(p), card: menuCard(p) });
+
+const langText = (p: Player) =>
+  `${banner("LANGUAGE · 语言")}\n1. English\n2. 中文\n\n${S(p, "Reply 1 or 2.", "回 1 或 2。")}`;
+
+function shopText(p: Player): string {
+  return (
+    `${banner(S(p, "SHOP", "商店"))}\n🧙 ${S(p, `"Gold well spent, Hero."`, "「勇者，钱要花在刀刃上。」")}  💰 ${gold(p)}g\n\n` +
+    ITEMS.map((it, i) => `${i + 1}. ${it.emoji} ${itemName(p, it)} · ${it.price}g\n    ${S(p, it.what, it.whatZh)}`).join("\n") +
+    `\n\n${S(p, "Reply a number to buy. 0 = menu.", "回数字购买，0 = 菜单。")}`
+  );
+}
+
+function bagText(p: Player): string {
+  const have = ITEMS.filter((it) => (p.bag?.[it.id] ?? 0) > 0);
+  if (!have.length) return `${banner(S(p, "BAG", "背包"))}\n${S(p, `Empty. 💰 ${gold(p)}g. Text "shop" to buy something.`, `空的。💰 ${gold(p)}g。发「商店」去买点东西。`)}`;
+  return (
+    `${banner(S(p, "BAG", "背包"))}\n` + have.map((it, i) => `${i + 1}. ${it.emoji} ${itemName(p, it)} ×${p.bag![it.id]}`).join("\n") +
+    `\n\n${S(p, "Reply a number to use one. 0 = menu.", "回数字使用，0 = 菜单。")}`
+  );
+}
+
+const COUNT = ["Zero", "A", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
+const COUNT_ZH = ["零", "一", "两", "三", "四", "五", "六", "七", "八"];
+const CIRCLED = ["①", "②", "③", "④", "⑤"];
+
+const helpText = (p: Player) =>
+  isZh(p)
+    ? `${banner("战斗指南")}\n` +
+      "• 发你要做的事，用逗号隔开 → 出现怪物\n" +
+      "• 「晚上7点洗衣服」→ 我设个陷阱，到点发消息叫你\n" +
+      "• 「洗衣服做完了」/「完成 2」→ 打倒它\n" +
+      "• 「砍 报税」→ 砍掉大怪物的一个头（完成一步）\n" +
+      "• 「跳过 报税」→ 撤退（它今晚会长大）\n" +
+      "• 「状态」→ 英雄卡 ·「菜单」→ 全部选项\n" +
+      "• 「English」→ switch to English"
+    : `${banner("HOW TO FIGHT")}\n` +
+      "• Text to-dos, commas between → monsters appear\n" +
+      "• \"laundry at 7pm\" → I set a trap and text you then\n" +
+      "• \"laundry done\" / \"done 2\" → strike it down\n" +
+      "• \"hit tax\" → cut one head off a big one\n" +
+      "• \"skip tax\" → retreat (it grows overnight)\n" +
+      "• \"status\" → your hero card · \"menu\" → everything\n" +
+      "• \"中文\" → 切换到中文";
+
+const TZ_NAMES: Record<string, string> = {
+  et: "America/New_York", est: "America/New_York", edt: "America/New_York", eastern: "America/New_York", "new york": "America/New_York", ny: "America/New_York",
+  ct: "America/Chicago", cst: "America/Chicago", cdt: "America/Chicago", central: "America/Chicago", chicago: "America/Chicago",
+  mt: "America/Denver", mst: "America/Denver", mdt: "America/Denver", mountain: "America/Denver", denver: "America/Denver",
+  pt: "America/Los_Angeles", pst: "America/Los_Angeles", pdt: "America/Los_Angeles", pacific: "America/Los_Angeles", la: "America/Los_Angeles", "san francisco": "America/Los_Angeles", sf: "America/Los_Angeles",
+  london: "Europe/London", uk: "Europe/London", paris: "Europe/Paris", berlin: "Europe/Berlin", tokyo: "Asia/Tokyo", shanghai: "Asia/Shanghai", beijing: "Asia/Shanghai", china: "Asia/Shanghai", "hong kong": "Asia/Hong_Kong", singapore: "Asia/Singapore", sydney: "Australia/Sydney", lagos: "Africa/Lagos",
+  美东: "America/New_York", 东部: "America/New_York", 纽约: "America/New_York", 美中: "America/Chicago", 美西: "America/Los_Angeles", 西部: "America/Los_Angeles", 洛杉矶: "America/Los_Angeles", 旧金山: "America/Los_Angeles",
+  北京: "Asia/Shanghai", 上海: "Asia/Shanghai", 中国: "Asia/Shanghai", 香港: "Asia/Hong_Kong", 台北: "Asia/Taipei", 东京: "Asia/Tokyo", 新加坡: "Asia/Singapore", 伦敦: "Europe/London",
+};
+
+function tzShort(tz: string, now: Date): string {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(now).find((x) => x.type === "timeZoneName")?.value ?? tz;
+  } catch { return tz; }
+}
+
+// ---------- parsing ----------
+
+const STOP_EXACT = ["STOP", "UNSUBSCRIBE", "OPTOUT", "CANCEL", "END", "QUIT"];
+
+function isStop(raw: string): boolean {
+  const t = raw.trim();
+  if (STOP_EXACT.includes(t)) return true;
+  const l = t.toLowerCase().replace(/[.!。！]+$/, "");
+  return /^opt[\s-]?out$/.test(l) || ["stop", "unsubscribe", "stop texting me", "stop messaging me", "leave me alone", "退订", "别发了", "不要再发了"].includes(l);
+}
+
+const DONE_PRE = /^(?:done(?: with)?|did|finished|completed?|killed|slayed?|beat|defeated|crushed|✅|☑️|✔️|x)\s+(.+)$/iu;
+const DONE_POST = /^(.+?)\s+(?:is |are )?(?:done|finished|complete|completed|✅|☑️|✔️|dead|slain)[!. ]*$/iu;
+const HIT_PRE = /^(?:started(?: on)?|working on|hit|cut|attack|progress on|half(?: done)?(?: with)?|chipped at|began|step done(?: on)?)\s+(.+)$/iu;
+const HIT_POST = /^(.+?)\s+(?:started|in progress|half done|halfway|step done)[!. ]*$/iu;
+const SKIP_PRE = /^(?:skip(?:ped)?|flee(?: from)?|run from|postpone|not today:?)\s+(.+)$/iu;
+const SKIP_POST = /^(.+?)\s+(?:later|skipped|can wait)[!. ]*$/iu;
+// Chinese: "洗衣服做完了", "搞定 2", "砍 报税", "报税做了一步", "跳过 报税", "报税明天再说"
+const DONE_PRE_ZH = /^(?:搞定了?|干掉了?|打败了?|击败了?|做完了?|完成了)\s*(.+)$/u;
+const DONE_POST_ZH = /^(.+?)\s*(?:做完了|完成了|搞定了|弄完了|做好了|干完了|洗完了|打完了|写完了|交了|结束了|✅)[!！。~～ ]*$/u;
+const HIT_PRE_ZH = /^(?:砍|攻击|砍掉|开始做?|做了一步)\s*(.+)$/u;
+const HIT_POST_ZH = /^(.+?)\s*(?:开始了|做了一步|做了一半|进行中|砍了一刀)[!！。 ]*$/u;
+const SKIP_PRE_ZH = /^(?:跳过|逃跑|撤退|今天不做)\s*(.+)$/u;
+const SKIP_POST_ZH = /^(.+?)\s*(?:明天再说|以后再说|先不做|跳过)[!！。 ]*$/u;
+
+const YES = ["yes", "y", "yep", "yeah", "yup", "ok", "okay", "sure", "do it", "confirm", "👍", "set it", "please", "yes please", "好", "好的", "好啊", "是", "是的", "行", "可以", "嗯", "嗯嗯", "对", "要", "设吧", "没问题"];
+const NO = ["no", "n", "nope", "nah", "don't", "dont", "never mind", "nevermind", "不", "不要", "不用", "算了", "不了", "别"];
+
+const LANG_ASK = /^(?:language|languages|lang|change language|switch language|语言|换语言|切换语言|改语言|选语言)$/;
+const TO_ZH = /^(?:中文|chinese|汉语|普通话|简体中文|switch to chinese|in chinese|用中文|说中文|换成中文|切换中文|切换到中文)$/;
+const TO_EN = /^(?:english|英文|英语|switch to english|in english|用英文|说英文|换成英文|切换英文|切换到英文|en)$/;
+const MENTIONS_LANG = /language|chinese|english|语言|中文|英文|英语|汉语/i;
+
+/** A question, not a to-do: "can I change the language?", "可以换语言吗", "how does this work". */
+export function isQuestion(text: string): boolean {
+  const t = text.trim();
+  if (/[?？]\s*$/.test(t)) return true;
+  if (/(?:吗|嘛|呢|么)[。！!~～\s]*$/.test(t)) return true;
+  if (/^(?:怎么|怎样|为什么|为啥|什么是|如何|能不能|可不可以|是不是|有没有|你是|你能|你会)/.test(t)) return true;
+  return /^(?:what|how|why|can|could|would|is|are|does|do you|will you|who|where|should i)\b\s+\S+/i.test(t);
+}
+
+export type Parsed =
+  | { t: "stop" } | { t: "start" } | { t: "help" } | { t: "status" } | { t: "yes" } | { t: "no" }
+  | { t: "tz"; zone: string | null }
+  | { t: "heads"; target: string | null }
+  | { t: "act"; action: "done" | "hit" | "skip"; target: string | null }
+  | { t: "pick"; nums: number[] }
+  | { t: "menu" } | { t: "shop" } | { t: "bag" } | { t: "traps" }
+  | { t: "lang"; to: Lang | null }
+  | { t: "question"; text: string }
+  | { t: "buy"; what: string } | { t: "use"; what: string; target: string | null }
+  | { t: "todos"; text: string };
+
+function parse(raw: string): Parsed {
+  const text = raw.trim();
+  const l = text.toLowerCase().replace(/[!.?！。？~～]+$/, "").trim();
+  if (isStop(text)) return { t: "stop" };
+  if (["start", "begin", "play", "hi", "hello", "hey", "yo", "new game", "开始", "你好", "嗨", "哈喽", "开始游戏"].includes(l)) return { t: "start" };
+  if (["help", "?", "？", "commands", "how", "how to play", "帮助", "怎么玩", "玩法", "指南", "战斗指南"].includes(l)) return { t: "help" };
+  if (["status", "stats", "me", "hero", "monsters", "状态", "英雄", "英雄状态", "我的状态", "怪物"].includes(l)) return { t: "status" };
+  if (["map", "board", "quests", "list", "quest board", "任务板", "任务", "清单"].includes(l)) return { t: "status" };
+  if (l === "inventory") return { t: "bag" };
+  if (["menu", "m", "main menu", "0", "菜单", "主菜单"].includes(l)) return { t: "menu" };
+  if (["shop", "store", "market", "商店", "商城"].includes(l)) return { t: "shop" };
+  if (["bag", "items", "backpack", "背包", "道具"].includes(l)) return { t: "bag" };
+  if (["traps", "reminders", "alarms", "陷阱", "提醒"].includes(l)) return { t: "traps" };
+  if (LANG_ASK.test(l)) return { t: "lang", to: null };
+  if (TO_ZH.test(l)) return { t: "lang", to: "zh" };
+  if (TO_EN.test(l)) return { t: "lang", to: "en" };
+  const buy = l.match(/^(?:buy|买)\s*(.+)$/);
+  if (buy && !/^(?:菜|东西|日用品|水果|牛奶)/.test(buy[1])) return { t: "buy", what: buy[1] };
+  const use = l.match(/^(?:use|drink|read|cast)\s+(?:a |the |my )?(\S+)(?:\s+(?:on\s+)?(.+))?$/) ?? l.match(/^(?:用|使用|喝)\s*(药水|卷轴|盾|奖励|\S+?)(?:\s+(?:对|给)?\s*(.+))?$/);
+  if (use) return { t: "use", what: use[1], target: use[2] ?? null };
+  if (YES.includes(l)) return { t: "yes" };
+  if (NO.includes(l)) return { t: "no" };
+  const tz = l.match(/^(?:time ?zone|tz|i'?m in|i live in|时区|我在)\s*:?\s*(.+)$/);
+  if (tz) return { t: "tz", zone: TZ_NAMES[tz[1].trim()] ?? (tz[1].includes("/") ? tz[1].trim() : null) };
+  const heads = l.match(/^(?:next|what'?s next|steps|heads|下一步|步骤)(?:\s+(?:for|on)?\s*(.+))?$/);
+  if (heads) return { t: "heads", target: heads[1] ?? null };
+  if (["done", "did it", "finished", "killed it", "✅", "☑️", "✔️", "做完了", "完成了", "搞定了", "搞定", "好了", "完成"].includes(l)) return { t: "act", action: "done", target: null };
+  if (["skip", "flee", "run", "not today", "跳过", "撤退", "逃跑"].includes(l)) return { t: "act", action: "skip", target: null };
+  if (["started", "hit", "cut", "attack", "step done", "砍", "攻击", "做了一步"].includes(l)) return { t: "act", action: "hit", target: null };
+  if (/^[\d\s,&and，和]+$/.test(l) && /\d/.test(l)) return { t: "pick", nums: (l.match(/\d+/g) || []).map(Number) };
+  if (MENTIONS_LANG.test(text) && (isQuestion(text) || /换|切换|改|switch|change/i.test(text))) return { t: "lang", to: null };
+  if (isQuestion(text)) return { t: "question", text };
+  const tries: [RegExp, "done" | "hit" | "skip"][] = [
+    [DONE_PRE, "done"], [HIT_PRE, "hit"], [SKIP_PRE, "skip"],
+    [DONE_POST, "done"], [HIT_POST, "hit"], [SKIP_POST, "skip"],
+    [DONE_POST_ZH, "done"], [HIT_POST_ZH, "hit"], [SKIP_POST_ZH, "skip"],
+    [DONE_PRE_ZH, "done"], [HIT_PRE_ZH, "hit"], [SKIP_PRE_ZH, "skip"],
+  ];
+  for (const [re, action] of tries) {
+    const m = text.match(re);
+    if (m && /^(?:get|gotta|need|have|must|make|should|want|要|得|需要|必须)/i.test(m[1])) break; // "get taxes done" is a to-do
+    if (m) return { t: "act", action, target: m[1].trim() };
+  }
+  return { t: "todos", text };
+}
+
+export function splitTodos(text: string): string[] {
+  return text
+    .split(/\n|,|;|，|、|；|。|•|\s+&\s+|\s+and\s+|\s+then\s+/i)
+    .map((s) =>
+      s
+        .replace(/^\s*(?:[-*]|\d+[.)、]\s*|today:?|to-?dos?:?|tasks?:?|i need to|i have to|need to|gotta|must|remind me to|remind me|今天要?|待办[:：]?|我要|我得|要|得|还要|然后)\s*/i, "")
+        .replace(/[.!！]+$/, "")
+        .trim(),
+    )
+    .filter((s) => s.length >= (hasCJK(s) ? 1 : 2) && s.length <= 80 && /\p{L}/u.test(s))
+    .slice(0, 8);
+}
+
+/** The to-dos a message would spawn (used to fetch model-written steps before the turn). */
+export function todoPreview(raw: string): string[] {
+  const p = parse(raw);
+  if (p.t !== "todos") return [];
+  return splitTodos(p.text);
+}
+
+/** What the rules make of a message, so the turn runner can decide whether to ask the model. */
+export function ruleIntent(raw: string): Parsed["t"] {
+  return parse(raw).t;
+}
+
+/** Find which monsters a phrase like "laundry", "2", "1 and 3", "tax, dishes", "洗衣服" points at. */
+export function resolve(p: Player, target: string): { ids: number[]; ambiguous: Monster[] } {
+  const ids: number[] = [];
+  let ambiguous: Monster[] = [];
+  const parts = target.split(/,|，|、|\s+and\s+|\s+&\s+|和/i).map((s) => s.trim()).filter(Boolean);
+  for (const part of parts) {
+    const n = part.match(/^#?(\d+)$/);
+    if (n) {
+      const m = p.monsters[Number(n[1]) - 1];
+      if (m) ids.push(m.id);
+      continue;
+    }
+    let best = 0;
+    let hits: Monster[] = [];
+    const score = (m: Monster): number => {
+      if (hasCJK(part)) {
+        // Chinese: shared characters with the task or the Chinese name ("洗衣" ~ "洗衣服").
+        const hay = m.task + (m.zh ?? "");
+        const chars = [...new Set([...part.replace(/[的了吧啊呀\s]/g, "")])];
+        const shared = chars.filter((c) => hay.includes(c)).length;
+        return shared >= Math.min(2, chars.length) ? shared : 0;
+      }
+      const want = words(part).map(stem).filter((w) => !["the", "a", "my", "it", "of", "to", "for", "on", "remind", "me"].includes(w));
+      const have = new Set([...words(m.task), ...words(m.name)].map(stem));
+      return want.filter((w) => have.has(w)).length;
+    };
+    for (const m of p.monsters) {
+      const s = score(m);
+      if (s > best) { best = s; hits = [m]; }
+      else if (s === best && s > 0) hits.push(m);
+    }
+    if (hits.length === 1) ids.push(hits[0].id);
+    else if (hits.length > 1) ambiguous = hits;
+  }
+  return { ids: [...new Set(ids)], ambiguous };
+}
+
+// ---------- the turn ----------
+
+export function play(prev: Player | null, id: string, raw: string, ctx: Ctx): Outcome {
+  const isNew = !prev;
+  const p: Player = prev ? structuredClone(prev) : newPlayer(id, ctx);
+  p.reminders ??= [];
+  p.lang ??= "en";
+  const parsed = ctx.intent ?? parse(raw);
+
+  if (parsed.t === "stop") {
+    p.optedOut = true;
+    p.pending = null;
+    return { player: p, replies: [], intent: "stop" };
+  }
+  p.optedOut = false;
+  p.lastSeen = ctx.now.toISOString();
+
+  const replies: Reply[] = [];
+
+  // Someone writing in Chinese gets Chinese, unless they picked a language on purpose.
+  if (!p.langSet && hasCJK(raw) && p.lang !== "zh" && parsed.t !== "lang") {
+    p.lang = "zh";
+    if (!isNew) replies.push({ text: "🌐 已切换到中文。想用英文就发 English。" });
+  }
+
+  const dawn = rollover(p, ctx);
+  if (dawn) replies.push({ text: dawn });
+
+  if (isNew && parsed.t !== "todos" && parsed.t !== "lang") {
+    replies.push({
+      text: S(p,
+        "⚔️ Life is an RPG. But you are the hero.\n\n" +
+        "Text me today's to-dos, commas between them. Each one becomes a monster. " +
+        "Do the task, tell me, and you win the fight. Add a time and I'll text you when it's time to strike.\n\n" +
+        "Try: laundry at 7pm, tax form, call mom\n🌐 中文？Text 中文",
+        "⚔️ 人生是一场 RPG，而你是主角。\n\n" +
+        "把今天要做的事发给我，用逗号隔开，每件事都会变成一只怪物。做完告诉我，你就赢下这一战。写上时间，我会到点发消息叫你出击。\n\n" +
+        "试试：晚上7点洗衣服，报税，给妈妈打电话\n🌐 English? Text English",
+      ),
+    });
+    p.menu = "main";
+    replies.push(menuReply(p));
+    return { player: p, replies, intent: "welcome" };
+  }
+
+  // A bare number inside a menu navigates; a pending "which one?" question wins over menus.
+  const menu = p.menu;
+  if (parsed.t !== "pick" && parsed.t !== "menu") p.menu = null;
+  if (parsed.t === "pick" && menu && !p.pending && parsed.nums.length === 1) {
+    return menuPick(p, menu, parsed.nums[0], replies, ctx);
+  }
+
+  const pend = p.pending;
+  switch (parsed.t) {
+    case "start":
+    case "menu":
+      p.menu = "main";
+      replies.push(menuReply(p, parsed.t === "start" ? S(p, "⚔️ Welcome back, Hero.\n\n", "⚔️ 欢迎回来，英雄。\n\n") : ""));
+      return { player: p, replies, intent: "menu" };
+
+    case "lang": {
+      if (!parsed.to) {
+        p.menu = "lang";
+        replies.push({ text: langText(p) });
+        return { player: p, replies, intent: "lang-ask" };
+      }
+      return setLang(p, parsed.to, replies, isNew);
+    }
+
+    case "question": {
+      const answer = ctx.answer?.trim();
+      replies.push({
+        text: answer
+          ? `🧙 ${answer}`
+          : S(p,
+            "🧙 I'm a game, not a chatbot, so I only know game moves:\n• to-dos with commas → monsters\n• \"laundry done\" → strike\n• \"menu\" → shop, bag, traps, language\n• \"中文\" → 切换到中文",
+            "🧙 我是一个游戏，不是聊天机器人，只听得懂游戏指令：\n• 要做的事用逗号隔开 → 出现怪物\n• 「洗衣服做完了」→ 打倒它\n• 「菜单」→ 商店、背包、陷阱、语言\n• 「English」→ switch to English",
+          ),
+      });
+      return { player: p, replies, intent: "question" };
+    }
+
+    case "shop":
+      p.menu = "shop";
+      replies.push({ text: shopText(p) });
+      return { player: p, replies, intent: "shop" };
+
+    case "bag":
+      p.menu = "bag";
+      replies.push({ text: bagText(p) });
+      return { player: p, replies, intent: "bag" };
+
+    case "traps": {
+      const list = upcomingTraps(p, ctx);
+      replies.push({
+        text: `${banner(S(p, "TRAPS", "陷阱"))}\n` + (list.length
+          ? list.map((r) => `🪤 ${r}`).join("\n")
+          : S(p, `No traps set. Text "laundry at 7pm" to set one.`, "还没有陷阱。发「晚上7点洗衣服」就能设一个。")),
+      });
+      return { player: p, replies, intent: "traps" };
+    }
+
+    case "buy": {
+      const it = findItem(parsed.what);
+      if (!it) { p.menu = "shop"; replies.push({ text: shopText(p) }); return { player: p, replies, intent: "shop" }; }
+      return buy(p, it, replies);
+    }
+
+    case "use": {
+      const it = findItem(parsed.what);
+      if (!it) { p.menu = "bag"; replies.push({ text: bagText(p) }); return { player: p, replies, intent: "bag" }; }
+      return useItem(p, it, parsed.target, replies, ctx);
+    }
+
+    case "help":
+      replies.push({ text: helpText(p) });
+      return { player: p, replies, intent: "help" };
+
+    case "status":
+      replies.push({
+        text: `${heroLine(p)}\n⚔️ ${S(p, `${p.slain} slain`, `已击败 ${p.slain}`)} · 💰 ${gold(p)}g\n\n` +
+          (p.monsters.length ? `${banner(S(p, "ON THE BOARD", "任务板"))}\n${boardText(p)}` : S(p, "The board is clear. Text me new to-dos when you're ready.", "任务板是空的。准备好了就发新的待办给我。")) +
+          trapsText(p, ctx),
+        card: card(p, "hero", "HERO", p.monsters.map((m) => cardMon(m))),
+      });
+      return { player: p, replies, intent: "status" };
+
+    case "tz": {
+      if (!parsed.zone || !validTz(parsed.zone)) {
+        replies.push({ text: S(p, "I don't know that time zone. Try: time zone PT, ET, CT, MT, London, Tokyo.", "我不认识这个时区。试试：时区 北京、美东、美西、伦敦。") });
+        return { player: p, replies, intent: "tz-miss" };
+      }
+      p.tz = parsed.zone;
+      p.tzTold = true;
+      replies.push({ text: S(p, `🕰️ Got it. Your clock is ${tzShort(p.tz, ctx.now)} now (${clock(ctx.now, p.tz)}).`, `🕰️ 好的，你的时区改成 ${tzShort(p.tz, ctx.now)}，现在是${clockZh(ctx.now, p.tz)}。`) });
+      return { player: p, replies, intent: "tz" };
+    }
+
+    case "yes": {
+      if (pend?.action === "remind") return setTrap(p, pend.monsterId, new Date(pend.at), replies, ctx);
+      if (pend && pend.ids.length === 1) { p.pending = null; return act(p, pend.action, pend.ids, replies, ctx); }
+      replies.push({ text: p.monsters.length ? `${S(p, "Ready when you are, Hero.", "随时出发，英雄。")}\n${boardText(p)}` : S(p, "Text me a to-do and we'll begin.", "发一件要做的事给我，我们就开始。") });
+      return { player: p, replies, intent: "yes-none" };
+    }
+
+    case "no": {
+      p.pending = null;
+      replies.push({ text: pend ? S(p, "No trap. The monster stays where it is.", "不设陷阱，怪物留在原地。") : S(p, "All right, Hero.", "好的，英雄。") });
+      return { player: p, replies, intent: "no" };
+    }
+
+    case "heads": {
+      const list = parsed.target ? resolve(p, parsed.target).ids.map((i) => p.monsters.find((m) => m.id === i)!).filter(Boolean) : p.monsters;
+      const big = list.filter((m) => m.steps?.length);
+      if (big.length === 0) {
+        const easy = list[0] ?? [...p.monsters].sort((a, b) => a.level - b.level)[0];
+        replies.push({ text: easy ? S(p, `Start with the weakest: ${tag(p, easy)}. One move, then text "${shortName(easy)} done".`, `先打最弱的：${tag(p, easy)}。动手做一步，然后发「${shortName(easy)}做完了」。`) : S(p, "The board is clear, Hero.", "任务板是空的，英雄。") });
+        return { player: p, replies, intent: "heads" };
+      }
+      replies.push({ text: big.slice(0, 2).map((m) => headsText(p, m)).join("\n\n") });
+      return { player: p, replies, intent: "heads" };
+    }
+
+    case "pick": {
+      if (!pend || pend.action === "remind") {
+        replies.push({ text: p.monsters.length ? `${S(p, `Tell me what you did, Hero, e.g. "done ${parsed.nums[0] || 1}".`, `告诉我你做了什么，比如「完成 ${parsed.nums[0] || 1}」。`)}\n\n${boardText(p)}` : S(p, "The board is clear. Text me a to-do first.", "任务板是空的，先发一件要做的事给我。") });
+        return { player: p, replies, intent: "pick-none" };
+      }
+      const chosen = parsed.nums.map((n) => p.monsters[n - 1]?.id).filter((x): x is number => x !== undefined);
+      p.pending = null;
+      return act(p, pend.action, chosen, replies, ctx);
+    }
+
+    case "act": {
+      p.pending = null;
+      if (p.monsters.length === 0) {
+        if (parsed.action === "done" && parsed.target) {
+          spawn(p, [parsed.target], ctx);
+          return act(p, "done", [p.monsters[p.monsters.length - 1].id], replies, ctx, true);
+        }
+        replies.push({ text: S(p, "No monsters on the board yet, Hero. Text me your to-dos and they'll appear.", "任务板上还没有怪物。把要做的事发给我，它们就会出现。") });
+        return { player: p, replies, intent: "act-empty" };
+      }
+      if (parsed.target === null) {
+        if (p.monsters.length === 1) return act(p, parsed.action, [p.monsters[0].id], replies, ctx);
+        p.pending = { action: parsed.action, ids: p.monsters.map((m) => m.id) };
+        replies.push({ text: `${S(p, "Which one, Hero?", "哪一只，英雄？")}\n${boardText(p)}` });
+        return { player: p, replies, intent: "ask" };
+      }
+      const { ids, ambiguous } = resolve(p, parsed.target);
+      if (ids.length) return act(p, parsed.action, ids, replies, ctx);
+      if (ambiguous.length) {
+        p.pending = { action: parsed.action, ids: ambiguous.map((m) => m.id) };
+        const list = p.monsters.map((m, i) => (ambiguous.includes(m) ? `${i + 1}. ${row(p, m)}` : null)).filter(Boolean).join("\n");
+        replies.push({ text: `${S(p, "Which one, Hero?", "哪一只，英雄？")}\n${list}` });
+        return { player: p, replies, intent: "ask" };
+      }
+      if (parsed.action === "done") {
+        spawn(p, [parsed.target], ctx);
+        return act(p, "done", [p.monsters[p.monsters.length - 1].id], replies, ctx, true);
+      }
+      replies.push({ text: `${S(p, `I can't find "${parsed.target}" on the board, Hero.`, `任务板上找不到「${parsed.target}」。`)}\n${boardText(p)}` });
+      return { player: p, replies, intent: "act-miss" };
+    }
+
+    case "todos": {
+      p.pending = null;
+      // "laundry at 7" when the Laundry Golem is already on the board = set a trap for it.
+      const whole = parseWhen(parsed.text, ctx.now, p.tz);
+      if (whole && whole.rest) {
+        const { ids } = resolve(p, whole.rest);
+        if (ids.length === 1 && splitTodos(parsed.text).length === 1) return askTrap(p, ids[0], whole.at, replies, ctx);
+      }
+      const items = splitTodos(parsed.text);
+      if (items.length === 0) {
+        replies.push({ text: helpText(p) });
+        return { player: p, replies, intent: "help" };
+      }
+      const room = MAX_BOARD - p.monsters.length;
+      if (room <= 0) {
+        replies.push({ text: `${S(p, `The board is full (${MAX_BOARD} monsters), Hero. Defeat one first.`, `任务板满了（${MAX_BOARD} 只），先打倒一只吧。`)}\n${boardText(p)}` });
+        return { player: p, replies, intent: "full" };
+      }
+      let trap: { task: string; at: Date } | null = null;
+      const tasks = items.slice(0, room).map((it) => {
+        const w = parseWhen(it, ctx.now, p.tz);
+        if (w && w.rest.length >= (hasCJK(w.rest) ? 1 : 2)) {
+          if (!trap) trap = { task: w.rest, at: w.at };
+          return w.rest;
+        }
+        return it;
+      });
+      const born = spawn(p, tasks, ctx);
+      const n = born.length;
+      const head = S(p, n === 1 ? "A monster appears!" : `${COUNT[n] ?? n} monsters appear!`, `出现了${COUNT_ZH[n] ?? n}只怪物！`);
+      const cardHead = n === 1 ? "A MONSTER APPEARS" : `${(COUNT[n] ?? String(n)).toUpperCase()} MONSTERS APPEAR`;
+      const tip = p.slain === 0 && !trap ? S(p, `\n\nDo one, then text "${shortName(born[0])} done".`, `\n\n做完一件，就发「${shortName(born[0])}做完了」。`) : "";
+      replies.push({
+        text: `${banner(S(p, "ENCOUNTER", "遭遇战"))}\n${head}\n${born.map((m) => row(p, m)).join("\n")}${tip}`,
+        card: card(p, "encounter", cardHead, born.map((m) => cardMon(m))),
+      });
+      const big = born.filter((m) => m.steps?.length).slice(0, 2);
+      if (big.length) replies.push({ text: big.map((m) => headsText(p, m)).join("\n\n") });
+      if (trap) {
+        const t = trap as { task: string; at: Date };
+        const m = born.find((x) => x.task === t.task) ?? born[0];
+        p.pending = { action: "remind", monsterId: m.id, at: t.at.toISOString() };
+        replies.push({ text: trapQuestion(p, m, t.at, ctx) });
+      }
+      return { player: p, replies, intent: "spawn" };
+    }
+  }
+}
+
+function setLang(p: Player, to: Lang, replies: Reply[], isNew = false): Outcome {
+  p.lang = to;
+  p.langSet = true;
+  p.menu = "main";
+  const hello = to === "zh"
+    ? "🌐 好的，接下来用中文。\n\n" + (isNew ? "⚔️ 人生是一场 RPG，而你是主角。把今天要做的事发给我，用逗号隔开。\n试试：晚上7点洗衣服，报税，给妈妈打电话\n\n" : "")
+    : "🌐 English it is.\n\n" + (isNew ? "⚔️ Life is an RPG. But you are the hero. Text me today's to-dos, commas between them.\nTry: laundry at 7pm, tax form, call mom\n\n" : "");
+  replies.push(menuReply(p, hello));
+  return { player: p, replies, intent: "lang" };
+}
+
+function validTz(tz: string): boolean {
+  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
+}
+
+function shortName(m: Monster): string {
+  if (hasCJK(m.task)) return m.task.replace(/\s+/g, "").replace(/^.*?(?:之前|以前)/, "").slice(0, 6) || m.task.slice(0, 6);
+  const filler = ["do", "my", "the", "a", "an", "to", "go", "get", "finally", "some", "with", "and", "for", "of"];
+  return words(m.task).filter((w) => !filler.includes(w)).slice(0, 2).join(" ") || words(m.task)[0] || "1";
+}
+
+function headsText(p: Player, m: Monster): string {
+  const steps = m.steps ?? [];
+  const cut = m.cut ?? 0;
+  const lines = steps.map((s, i) => (i < cut ? `✂️ ${s} ${S(p, "(cut)", "（已砍）")}` : `${CIRCLED[i]} ${s}`));
+  const left = steps.length - cut;
+  return isZh(p)
+    ? `${m.emoji} ${mn(p, m)}还有 ${left} 个头，一次砍一个：\n${lines.join("\n")}\n每做完一步，发「砍 ${shortName(m)}」。`
+    : `${m.emoji} The ${m.name} has ${left} head${left === 1 ? "" : "s"}. Cut them one at a time:\n${lines.join("\n")}\nText "hit ${shortName(m)}" after each one.`;
+}
+
+function trapQuestion(p: Player, m: Monster, at: Date, ctx: Ctx): string {
+  const zone = p.tzTold ? "" : S(p, `\n(${tzShort(p.tz, ctx.now)} time. Text "time zone PT" to change.)`, `\n（按 ${tzShort(p.tz, ctx.now)} 时间。发「时区 北京」可以改。）`);
+  return S(p,
+    `⏰ Set a trap for the ${m.name} at ${when(p, at, ctx.now)}? I'll text you when it stirs. (yes / no)`,
+    `⏰ ${when(p, at, ctx.now)}给${mn(p, m)}设个陷阱？它一动我就发消息叫你。（好 / 不用）`,
+  ) + zone;
+}
+
+function askTrap(p: Player, monsterId: number, at: Date, replies: Reply[], ctx: Ctx): Outcome {
+  const m = p.monsters.find((x) => x.id === monsterId)!;
+  p.pending = { action: "remind", monsterId, at: at.toISOString() };
+  replies.push({ text: trapQuestion(p, m, at, ctx) });
+  return { player: p, replies, intent: "ask-trap" };
+}
+
+function setTrap(p: Player, monsterId: number, at: Date, replies: Reply[], ctx: Ctx): Outcome {
+  p.pending = null;
+  const m = p.monsters.find((x) => x.id === monsterId);
+  if (!m) {
+    replies.push({ text: S(p, "That monster is already gone. No trap needed.", "那只怪物已经不在了，不用设陷阱。") });
+    return { player: p, replies, intent: "trap-gone" };
+  }
+  if (at.getTime() <= ctx.now.getTime()) {
+    replies.push({ text: S(p, "That time has passed, Hero. Send a new one, like \"laundry at 8pm\".", "这个时间已经过了。换一个，比如「晚上8点洗衣服」。") });
+    return { player: p, replies, intent: "trap-late" };
+  }
+  p.reminders = (p.reminders ?? []).filter((r) => r.monsterId !== monsterId);
+  p.reminders.push({ id: p.nextId++, monsterId, label: m.name, at: at.toISOString() });
+  p.tzTold = true;
+  replies.push({ text: S(p, `🪤 Trap set. At ${when(p, at, ctx.now)} I'll text you when the ${m.name} stirs.`, `🪤 陷阱设好了。${when(p, at, ctx.now)}${mn(p, m)}一动，我就发消息叫你。`) });
+  return { player: p, replies, intent: "trap" };
+}
+
+function upcomingTraps(p: Player, ctx: Ctx): string[] {
+  return (p.reminders ?? [])
+    .filter((r) => Date.parse(r.at) > ctx.now.getTime())
+    .map((r) => {
+      const m = p.monsters.find((x) => x.id === r.monsterId);
+      const label = m ? mn(p, m) : r.kind === "focus" ? S(p, "Focus Potion", "专注药水") : r.label;
+      return S(p, `${label} at ${when(p, new Date(r.at), ctx.now)}`, `${label}：${when(p, new Date(r.at), ctx.now)}`);
+    });
+}
+
+function trapsText(p: Player, ctx: Ctx): string {
+  const list = upcomingTraps(p, ctx);
+  if (!list.length) return "";
+  return `\n\n🪤 ${S(p, "Traps", "陷阱")}: ${list.join(S(p, ", ", "；"))}`;
+}
+
+function spawn(p: Player, items: string[], ctx: Ctx): Monster[] {
+  const today = dayKey(ctx.now, p.tz);
+  const born: Monster[] = [];
+  for (const task of items) {
+    const s = spawnFor(task);
+    let name = s.name;
+    let zh = s.zh;
+    const same = p.monsters.filter((m) => m.name === name || m.name.startsWith(name + " ")).length;
+    if (same > 0) {
+      const suffix = ["", "II", "III", "IV", "V", "VI"][same] ?? String(same + 1);
+      name = `${name} ${suffix}`;
+      zh = `${zh} ${suffix}`;
+    }
+    const m: Monster = { id: p.nextId++, task, name, zh, emoji: s.emoji, kind: s.kind, level: s.level, grown: 0, born: today };
+    if (s.level >= 3) {
+      m.steps = ctx.stepsFor?.(task) ?? templateSteps(task, s.kind, hasCJK(task) || isZh(p) ? "zh" : "en");
+      m.cut = 0;
+    }
+    p.monsters.push(m);
+    born.push(m);
+  }
+  return born;
+}
+
+function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies: Reply[], ctx: Ctx, offBoard = false): Outcome {
+  const targets = p.monsters.filter((m) => ids.includes(m.id));
+  if (targets.length === 0) {
+    replies.push({ text: `${S(p, "Pick a number from the board, Hero.", "从任务板上选一个数字。")}\n${boardText(p)}` });
+    return { player: p, replies, intent: "act-miss" };
+  }
+  const before = levelFromXp(p.xp);
+  const lines: string[] = [];
+  const fallen: CardMonster[] = [];
+  let effect: Effect | undefined;
+
+  if (action === "skip") {
+    for (const m of targets) lines.push(S(p, `🏃 You fall back from the ${m.name}. It watches you go… and it will grow tonight.`, `🏃 你从${mn(p, m)}面前撤退了。它看着你离开……今晚它会长大。`));
+    replies.push({ text: lines.join("\n") });
+    return { player: p, replies, intent: "skip" };
+  }
+
+  let gained = 0;
+  for (const m of targets) {
+    const cut = m.cut ?? 0;
+    const lastHead = m.steps && cut >= m.steps.length - 1;
+    if (action === "hit" && m.steps && !lastHead) {
+      const step = m.steps[cut];
+      m.cut = cut + 1;
+      if (m.level > 1) m.level -= 1;
+      gained += 10;
+      lines.push(S(p,
+        `✂️ You cut a head off the ${m.name}: ${step}. +10 XP\n${row(p, m)}\n↳ next: ${m.steps[m.cut]}`,
+        `✂️ 你砍掉了${mn(p, m)}的一个头：${step}。+10 XP\n${row(p, m)}\n↳ 下一步：${m.steps[m.cut]}`,
+      ));
+      continue;
+    }
+    if (action === "hit" && !m.steps && m.level > 1) {
+      m.level -= 1;
+      gained += 5;
+      lines.push(S(p, `🗡️ You wound the ${m.name}. +5 XP\n${row(p, m)}`, `🗡️ 你打伤了${mn(p, m)}。+5 XP\n${row(p, m)}`));
+      continue;
+    }
+    const crit = ctx.rng() < 0.2;
+    const xp = Math.round(10 * Math.max(m.level, 1) * (crit ? 1.5 : 1)) + (m.steps ? 10 : 0);
+    const loot = 5 * Math.max(m.level, 1);
+    p.gold = gold(p) + loot;
+    gained += xp;
+    p.slain += 1;
+    p.monsters = p.monsters.filter((x) => x.id !== m.id);
+    p.reminders = (p.reminders ?? []).filter((r) => r.monsterId !== m.id);
+    fallen.push(cardMon(m, true));
+    const verb = offBoard
+      ? S(p, `You slay a ${m.name} you never even told me about.`, `你打倒了一只没跟我提过的${mn(p, m)}。`)
+      : m.steps && action === "hit"
+        ? S(p, `You cut the last head off the ${m.name}.`, `你砍掉了${mn(p, m)}的最后一个头。`)
+        : S(p, `You strike the ${m.name}.`, `你一击命中${mn(p, m)}。`);
+    lines.push(`⚔️ ${verb}${crit ? S(p, " 💥 CRITICAL HIT!", " 💥 暴击！") : ""}\n${m.emoji} ${mn(p, m)}  ${"▱".repeat(Math.max(m.level, 1))}  ${S(p, "defeated", "已击败")}\n+${xp} XP · 💰 +${loot}g`);
+    if (crit && !effect) effect = { type: "bubble", name: "slam" };
+    win(p, ctx);
+  }
+  p.xp += gained;
+  const after = levelFromXp(p.xp);
+  let bannerText = fallen.length ? "VICTORY" : "HIT";
+  if (after > before) {
+    const newTitle = title(after) !== title(before) ? S(p, `\nYou are now a ${title(after)}.`, `\n你现在是${TITLE_ZH[title(after)]}了。`) : "";
+    lines.push(`\n${banner(S(p, `LEVEL UP · Lv${after}`, `升级 · Lv${after}`))}${newTitle}`);
+    effect = { type: "screen", name: "fireworks" };
+    bannerText = `LEVEL UP · LV${after}`;
+  }
+  lines.push(xpBar(p));
+  if (fallen.length && p.monsters.length === 0) {
+    lines.push(`\n${banner(S(p, "BOARD CLEARED", "任务板清空"))}\n${S(p, "The realm is quiet tonight, Hero.", "今晚王国一片安宁，英雄。")}`);
+    effect = { type: "screen", name: "confetti" };
+    bannerText = "BOARD CLEARED";
+  } else if (fallen.length && p.monsters.length > 0) {
+    const next = [...p.monsters].sort((a, b) => a.level - b.level)[0];
+    lines.push(S(p, `${p.monsters.length} left. Weakest: ${tag(p, next)}`, `还剩 ${p.monsters.length} 只。最弱的：${tag(p, next)}`));
+  }
+  const shown = fallen.length ? [...fallen, ...p.monsters.map((m) => cardMon(m))] : targets.map((m) => cardMon(m));
+  replies.push({ text: lines.join("\n"), effect, card: card(p, fallen.length ? "victory" : "encounter", bannerText, shown) });
+  return { player: p, replies, intent: action };
+}
+
+function win(p: Player, ctx: Ctx) {
+  const today = dayKey(ctx.now, p.tz);
+  if (p.lastWinDay === today) { p.winsToday += 1; return; }
+  p.streak = p.lastWinDay && daysBetween(p.lastWinDay, today) === 1 ? p.streak + 1 : 1;
+  p.lastWinDay = today;
+  p.winsToday = 1;
+}
+
+/** Monsters that survived the night grow. Returns the dawn line, or null. */
+function rollover(p: Player, ctx: Ctx): string | null {
+  const today = dayKey(ctx.now, p.tz);
+  const nights = daysBetween(p.day, today);
+  p.day = today;
+  if (nights <= 0) return null;
+  p.winsToday = 0;
+  if (p.lastWinDay && daysBetween(p.lastWinDay, today) > 1) p.streak = 0;
+  const grew: string[] = [];
+  for (const m of p.monsters) {
+    if (m.shielded) {
+      m.shielded = false;
+      grew.push(S(p, `the ${m.name} slept behind your shield (Lv${m.level})`, `${mn(p, m)}在你的盾后睡了一晚（Lv${m.level}）`));
+      continue;
+    }
+    if (m.level >= MAX_LEVEL) continue;
+    m.level = Math.min(MAX_LEVEL, m.level + nights);
+    m.grown += nights;
+    grew.push(isZh(p) ? growthLineZh(mn(p, m), m.kind, m.level) : growthLine(m.name, m.kind, m.level, m.grown));
+  }
+  if (grew.length === 0) return null;
+  const shown = grew.slice(0, 3);
+  if (isZh(p)) {
+    const more = grew.length > 3 ? `，还有 ${grew.length - 3} 只也变强了` : "";
+    const whenZh = nights === 1 ? "你睡觉的时候" : `你离开的 ${nights} 天里`;
+    return `🌙 ${whenZh}，${shown.join("，")}${more}。`;
+  }
+  const more = grew.length > 3 ? ` (and ${grew.length - 3} more grew stronger)` : "";
+  const whenEn = nights === 1 ? "While you slept" : `In the ${nights} days you were away`;
+  const body = shown.length === 1 ? shown[0] : shown.slice(0, -1).join(", ") + " and " + shown[shown.length - 1];
+  return `🌙 ${whenEn}, ${body}${more}.`;
+}
+
+// ---------- things the line sends on its own (only to players who texted first) ----------
+
+/** A trap springs: the reminder text for one monster. */
+export function trapMessage(p: Player, r: Reminder, ctx: Ctx): Reply | null {
+  if (r.kind === "focus") {
+    return { text: `${banner(S(p, "POTION WORE OFF", "药效结束"))}\n${S(p, "⏳ 25 minutes of focus, done. What did you defeat, Hero?", "⏳ 25 分钟专注结束。你打倒了什么，英雄？")}\n${p.monsters.length ? boardText(p) : S(p, "Text me what you finished.", "告诉我你完成了什么。")}` };
+  }
+  const m = p.monsters.find((x) => x.id === r.monsterId);
+  if (!m) return null;
+  const head = nextHead(m);
+  const move = head ? S(p, `First move: ${head}.`, `第一步：${head}。`) : S(p, `One move, then text "${shortName(m)} done".`, `动手做，然后发「${shortName(m)}做完了」。`);
+  return {
+    text: `${banner(S(p, "TRAP SPRUNG", "陷阱触发"))}\n⏰ ${clk(p, ctx.now)}${S(p, `. The ${m.name} stirs!`, `，${mn(p, m)}醒了！`)}\n${row(p, m)}\n${move}`,
+    card: card(p, "reminder", "TRAP SPRUNG", [cardMon(m)]),
+  };
+}
+
+/** Morning report at 8:00 their time: overnight growth plus the day's board. */
+export function morningReport(prev: Player, ctx: Ctx): { player: Player; reply: Reply } | null {
+  const p: Player = structuredClone(prev);
+  const today = dayKey(ctx.now, p.tz);
+  if (p.optedOut || p.lastReport === today || p.monsters.length === 0) return null;
+  const w = wall(ctx.now, p.tz);
+  if (w.h < 8 || w.h >= 12) return null;
+  const dawn = rollover(p, ctx);
+  p.lastReport = today;
+  const weakest = [...p.monsters].sort((a, b) => a.level - b.level)[0];
+  const text =
+    `${banner(S(p, "A NEW DAY", "新的一天"))}\n☀️ ${S(p, "Good morning, Hero.", "早上好，英雄。")}${dawn ? `\n${dawn}` : ""}\n\n${boardText(p)}\n\n` +
+    S(p, `Easiest win: ${tag(p, weakest)}. Text "${shortName(weakest)} done" when it falls.`, `最容易的一仗：${tag(p, weakest)}。打倒后发「${shortName(weakest)}做完了」。`);
+  return { player: p, reply: { text, card: card(p, "dawn", "A NEW DAY", p.monsters.map((m) => cardMon(m))) } };
+}
+
+// ---------- menus, shop, bag ----------
+
+function findItem(q: string): Item | undefined {
+  const n = Number(q);
+  if (Number.isInteger(n) && n >= 1) return ITEMS[n - 1];
+  const l = q.toLowerCase();
+  return ITEMS.find((it) => it.id === l || it.name.toLowerCase().includes(l) || l.includes(it.id) || it.zh.includes(l) || (l.length >= 1 && hasCJK(l) && it.zh.includes(l.slice(0, 2))));
+}
+
+function menuPick(p: Player, menu: "main" | "shop" | "bag" | "lang", n: number, replies: Reply[], ctx: Ctx): Outcome {
+  if (menu === "lang") {
+    if (n === 1 || n === 2) return setLang(p, n === 1 ? "en" : "zh", replies);
+    p.menu = "lang";
+    replies.push({ text: langText(p) });
+    return { player: p, replies, intent: "lang-ask" };
+  }
+  if (menu === "shop") {
+    const it = ITEMS[n - 1];
+    if (!it) { p.menu = "shop"; replies.push({ text: shopText(p) }); return { player: p, replies, intent: "shop" }; }
+    p.menu = "shop";
+    return buy(p, it, replies);
+  }
+  if (menu === "bag") {
+    const have = ITEMS.filter((it) => (p.bag?.[it.id] ?? 0) > 0);
+    const it = have[n - 1];
+    if (!it) { p.menu = "bag"; replies.push({ text: bagText(p) }); return { player: p, replies, intent: "bag" }; }
+    return useItem(p, it, null, replies, ctx);
+  }
+  const route: Record<number, string> = { 1: "board", 2: "status", 3: "shop", 4: "bag", 5: "traps", 6: "help", 7: "language" };
+  const go = route[n];
+  if (!go) { p.menu = "main"; replies.push(menuReply(p)); return { player: p, replies, intent: "menu" }; }
+  return play(p, p.id, go, ctx);
+}
+
+function buy(p: Player, it: Item, replies: Reply[]): Outcome {
+  if (gold(p) < it.price) {
+    replies.push({ text: S(p, `🧙 "${it.name} is ${it.price}g. You have ${gold(p)}g." Defeat a monster for more gold (5g per level).`, `🧙「${it.zh}要 ${it.price}g，你只有 ${gold(p)}g。」打倒怪物能赚金币（每级 5g）。`) });
+    return { player: p, replies, intent: "buy-poor" };
+  }
+  p.gold = gold(p) - it.price;
+  p.bag = { ...(p.bag ?? {}), [it.id]: (p.bag?.[it.id] ?? 0) + 1 };
+  replies.push({ text: S(p, `🧙 "A fine choice." You got ${it.emoji} ${it.name}. 💰 ${gold(p)}g left.\nText "use ${it.id}" when you need it.`, `🧙「好眼光。」你得到了 ${it.emoji} ${it.zh}。💰 还剩 ${gold(p)}g。\n需要时发「用 ${it.zh.slice(-2)}」。`) });
+  return { player: p, replies, intent: "buy" };
+}
+
+function useItem(p: Player, it: Item, target: string | null, replies: Reply[], ctx: Ctx): Outcome {
+  p.menu = null;
+  if ((p.bag?.[it.id] ?? 0) < 1) {
+    replies.push({ text: S(p, `No ${it.name} in your bag. It's ${it.price}g in the shop (you have ${gold(p)}g).`, `背包里没有${it.zh}。商店卖 ${it.price}g（你有 ${gold(p)}g）。`) });
+    return { player: p, replies, intent: "use-none" };
+  }
+  const pickTarget = (): Monster | undefined => {
+    if (target) { const r = resolve(p, target); return p.monsters.find((m) => m.id === r.ids[0]); }
+    return [...p.monsters].sort((a, b) => b.level - a.level)[0];
+  };
+  const spend = () => { p.bag![it.id] -= 1; };
+  if (it.id === "potion") {
+    spend();
+    const at = new Date(ctx.now.getTime() + 25 * 60_000);
+    p.reminders = [...(p.reminders ?? []), { id: p.nextId++, monsterId: null, label: "Focus Potion", at: at.toISOString(), kind: "focus" }];
+    replies.push({
+      text: S(p,
+        `🧪 You drink the Focus Potion. ${banner("25:00")}\nPhone face down. One monster only. I'll text you at ${clock(at, p.tz)}.`,
+        `🧪 你喝下专注药水。${banner("25:00")}\n手机扣过来，只打一只怪。${clockZh(at, p.tz)}我发消息叫你。`,
+      ),
+      effect: { type: "screen", name: "sparkles" },
+    });
+    return { player: p, replies, intent: "use-potion" };
+  }
+  if (it.id === "treat") {
+    spend();
+    replies.push({ text: S(p, `🍩 Treat claimed. Close this chat and go get it: a coffee, a walk, a show. Heroes rest too.`, `🍩 奖励已领取。关掉聊天去享受吧：一杯咖啡、散个步、看一集剧。英雄也要休息。`), effect: { type: "screen", name: "confetti" } });
+    return { player: p, replies, intent: "use-treat" };
+  }
+  const m = pickTarget();
+  if (!m) { replies.push({ text: S(p, `No monster to use the ${it.name} on, Hero.`, `没有怪物可以用${it.zh}。`) }); return { player: p, replies, intent: "use-miss" }; }
+  if (it.id === "shield") {
+    spend();
+    m.shielded = true;
+    replies.push({ text: S(p, `🛡️ You raise the Rest Shield over the ${m.name}. It won't grow tonight. Rest well, Hero.`, `🛡️ 你在${mn(p, m)}面前举起休息之盾，它今晚不会长大。好好休息，英雄。`) });
+    return { player: p, replies, intent: "use-shield" };
+  }
+  // scroll
+  if (m.steps?.length && (m.cut ?? 0) < m.steps.length) {
+    replies.push({ text: `${S(p, `The ${m.name} is already split.`, `${mn(p, m)}已经拆过了。`)}\n${headsText(p, m)}` });
+    return { player: p, replies, intent: "use-scroll-dup" };
+  }
+  spend();
+  m.steps = ctx.stepsFor?.(m.task) ?? templateSteps(m.task, m.kind, hasCJK(m.task) || isZh(p) ? "zh" : "en");
+  m.cut = 0;
+  replies.push({ text: `${S(p, `📜 The scroll splits the ${m.name}!`, `📜 卷轴把${mn(p, m)}拆开了！`)}\n${headsText(p, m)}` });
+  return { player: p, replies, intent: "use-scroll" };
+}

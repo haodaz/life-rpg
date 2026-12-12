@@ -1,0 +1,24 @@
+import type { Metadata, Viewport } from "next";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "Life RPG",
+  description: "Life is an RPG. But you are the hero. Text your to-dos, fight them as monsters, level up for real.",
+};
+
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#f6f5fb" };
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const msScript = process.env.NEXT_PUBLIC_MS_SCRIPT_SRC;
+  return (
+    <html lang="en">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+        {msScript ? <script src={msScript} defer /> : null}
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
