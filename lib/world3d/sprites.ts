@@ -79,7 +79,12 @@ export const heroSheet = () => sheet((r, dir, step) => {
     r(8, 4 + y0, 9, 9, cloakS); r(9, 5 + y0, 7, 7, cloak);
   }
   r(7, 13 + y0, 11, 2, scarf); r(8, 13 + y0, 4, 1, scarfL);
-  if (dir === "up") r(13, 15 + y0, 3, 5, scarf);
+  if (dir === "up") { r(13, 15 + y0, 3, 5, scarf); r(10, 16 + y0, 1, 8, cloakS); r(14, 21 + y0, 1, 4, cloakS); }
+  // cloak folds and light
+  r(6, 17 + y0, 1, 7, cloakS); r(18, 16 + y0, 1, 8, "#fffaf0"); r(17, 24 + y0, 2, 1, cloakS);
+  r(9, 3 + y0, 6, 1, "#fffaf0"); // hood rim catches the light
+  if (dir === "down") { r(15, 6 + y0, 1, 6, skinS); r(12, 11 + y0, 1, 1, skinS); }
+  r(9, 29 + (step === 1 ? -1 : 0), 1, 1, "#9a6a4a"); r(13, 29 + (step === 2 ? -1 : 0), 1, 1, "#9a6a4a");
 });
 
 /** The Keeper: an elf in sage robes with silver braids, holding a glowing lantern. */
@@ -137,4 +142,6 @@ export const villagerSheet = (o: { top: string; topS: string; hair: string; skin
   r(8, 3 + y0, 9, 3, o.hair); r(8, 3 + y0, 2, 7, o.hair); r(15, 3 + y0, 2, 7, o.hair);
   if (dir === "down") { r(10, 9 + y0, 1, 2, "#2b2320"); r(14, 9 + y0, 1, 2, "#2b2320"); r(10, 11 + y0, 1, 1, "#eaa79a"); r(14, 11 + y0, 1, 1, "#eaa79a"); }
   if (o.hat) r(7, 1 + y0, 11, 3, o.hat);
+  r(10, 3 + y0, 4, 1, "rgba(255,255,255,0.35)");
+  r(12, 16 + y0, 1, 6, o.topS);
 });

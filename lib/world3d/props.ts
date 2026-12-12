@@ -21,28 +21,39 @@ export const C = {
 };
 
 const u = (n: number) => Math.round(n * VPU);
+/** Blend two colours (t = 0 → a, 1 → b). */
+export function mixC(a: number, b: number, t: number): number {
+  const ch = (c: number, sh: number) => (c >> sh) & 255;
+  const m = (sh: number) => Math.round(ch(a, sh) + (ch(b, sh) - ch(a, sh)) * t);
+  return (m(16) << 16) | (m(8) << 8) | m(0);
+}
 
 /** The tavern shell: plank floor, back wall (−z) and left wall (−x) with wainscot, beams, windows and a door. */
 export function tavernShell(W: number, D: number, H: number) {
   const g = new VoxelBuilder(u(W), u(H), u(D));
   const w = u(W), d = u(D), h = u(H);
-  // floor planks run along x, 4 voxels wide, staggered seams
+  // floor planks run along x, 4 voxels wide, staggered butt joints; each plank its own tone, a few knots
+  const tones = [C.plank, C.plankAlt, mixC(C.plank, C.woodLight, 0.35), mixC(C.plankAlt, C.woodDark, 0.18), mixC(C.plank, C.plankAlt, 0.5)];
   for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
     const row = Math.floor(z / 4);
+    const seg = Math.floor((x + row * 11) / 37);
     const seam = z % 4 === 0 || (x + row * 11) % 37 === 0;
-    g.set(x, 0, z, seam ? C.plankGap : row % 2 ? C.plank : C.plankAlt);
+    const tone = tones[(row * 7 + seg * 3) % tones.length];
+    const knot = !seam && ((x * 31 + z * 17 + row) % 211 === 0);
+    const grain = !seam && (x + row * 5) % 9 === 0 && z % 4 === 2;
+    g.set(x, 0, z, seam ? mixC(C.plankGap, tone, 0.35) : knot ? C.woodDark : grain ? mixC(tone, C.woodDark, 0.12) : tone);
   }
   const wallT = 2;
   // back wall
   for (let y = 1; y < h; y++) for (let x = 0; x < w; x++) for (let z = 0; z < wallT; z++) {
-    let c = y < u(1.1) ? (x % 12 === 0 ? C.woodDark : C.wood) : y < u(1.2) ? C.beamDark : (x + y * 3) % 23 === 0 ? C.plasterShade : C.plaster;
+    let c = y < u(1.1) ? (x % 12 === 0 ? C.woodDark : C.wood) : y < u(1.2) ? C.beamDark : ((x * 13 + y * 7) % 19 === 0 || (x * 5 + y * 11) % 31 === 0) ? C.plasterShade : (x * 3 + y * 17) % 41 === 0 ? mixC(C.plaster, 0xffffff, 0.5) : C.plaster;
     if (x % u(2.5) < 2 && y > u(1.2)) c = C.beam; // timber posts
     if (y > h - 3) c = C.beam;
     g.set(x, y, z, c);
   }
   // left wall
   for (let y = 1; y < h; y++) for (let z = 0; z < d; z++) for (let x = 0; x < wallT; x++) {
-    let c = y < u(1.1) ? (z % 12 === 0 ? C.woodDark : C.wood) : y < u(1.2) ? C.beamDark : (z + y * 5) % 29 === 0 ? C.plasterShade : C.plaster;
+    let c = y < u(1.1) ? (z % 12 === 0 ? C.woodDark : C.wood) : y < u(1.2) ? C.beamDark : ((z * 13 + y * 7) % 19 === 0 || (z * 5 + y * 11) % 31 === 0) ? C.plasterShade : (z * 3 + y * 17) % 41 === 0 ? mixC(C.plaster, 0xffffff, 0.5) : C.plaster;
     if (z % u(2.5) < 2 && y > u(1.2)) c = C.beam;
     if (y > h - 3) c = C.beam;
     g.set(x, y, z, c);
@@ -461,6 +472,33 @@ export function bunting(len: number) {
     const y = u(2.7) - sag;
     g.set(x, y, 1, C.ink);
     if (x % 8 < 5) { const k = Math.floor(x / 8) % cols.length; for (let d = 1; d < 5 - Math.abs((x % 8) - 2); d++) g.set(x, y - d, 1, cols[k]); }
+  }
+  return g;
+}
+
+/** A framed painting of Hearthmoor's hills for the tavern wall (front at +z). */
+export function painting() {
+  const g = new VoxelBuilder(u(1.3), u(0.9), 2);
+  const w = u(1.3), h = u(0.9);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const frame = x < 2 || y < 2 || x >= w - 2 || y >= h - 2;
+    if (frame) { g.set(x, y, 0, (x + y) % 3 ? C.gold : C.goldLight); g.set(x, y, 1, C.gold); continue; }
+    const hill1 = y < 5 + Math.round(Math.sin(x / 3) * 2 + 3);
+    const hill2 = y < 8 + Math.round(Math.sin(x / 5 + 1) * 2);
+    const sun = Math.hypot(x - w * 0.72, y - h * 0.68) < 2.6;
+    g.set(x, y, 0, hill1 ? C.leafDark : hill2 ? C.leaf : sun ? C.goldLight : y > h * 0.6 ? 0xcfe7f2 : 0xe8f3f6);
+  }
+  g.fillBox(Math.floor(w * 0.3), 6, 0, Math.floor(w * 0.3) + 2, 8, 0, C.roof); // a little house
+  return g;
+}
+
+/** Wainscot rail with panels, laid along a wall (front at +z). */
+export function flameCore() {
+  const g = new VoxelBuilder(u(0.9), u(0.6), u(0.3));
+  for (let i = 0; i < 70; i++) {
+    const x = Math.floor(Math.random() * u(0.9)), z = Math.floor(Math.random() * u(0.3));
+    const hgt = Math.floor(Math.random() * u(0.6) * (1 - Math.abs(x - u(0.45)) / u(0.5)));
+    for (let y = 0; y < hgt; y++) g.set(x, y, z, y > hgt * 0.7 ? C.fire1 : y > hgt * 0.35 ? C.fire2 : C.fire3, true);
   }
   return g;
 }

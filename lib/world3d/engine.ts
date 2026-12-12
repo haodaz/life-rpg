@@ -77,6 +77,9 @@ export class World {
   private npcs: { a: Actor; t: number; rate: number; poses: number[] }[] = [];
   private hits: { mesh: THREE.Mesh; spot: Hotspot }[] = [];
   private markers: THREE.Mesh[] = [];
+  private guideId: string | null = null;
+  private guideRing: THREE.Mesh | null = null;
+  private zoomT = -1;
   private def!: SpaceDef;
   private path: [number, number][] = [];
   private pending: string | null = null;
@@ -89,6 +92,7 @@ export class World {
   private bloom!: UnrealBloomPass;
   private parts: Particles[] = [];
   private wanderers: Wanderer[] = [];
+  private flameGroup: THREE.Group | null = null;
   private follow = false;
   private half = { hw: 1, hh: 1 };
   private camAt = new THREE.Vector3();
@@ -136,7 +140,48 @@ export class World {
     this.path = [];
     this.pending = null;
     this.resize();
+    this.setGuide(this.guideId);
   }
+
+  // ---------- guide (onboarding) ----------
+
+  /** Point at one thing: a bobbing gold gem over it and a pulsing ring on the floor where you stand to use it. */
+  setGuide(id: string | null) {
+    this.guideId = id;
+    for (const m of this.markers) { this.root.remove(m); m.geometry.dispose(); }
+    this.markers = [];
+    if (this.guideRing) { this.root.remove(this.guideRing); this.guideRing.geometry.dispose(); this.guideRing = null; }
+    const s = id ? this.def.hotspots.find((h) => h.id === id) : undefined;
+    if (!s) return;
+    const mk = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), new THREE.MeshBasicMaterial({ color: 0xffb020, depthTest: false }));
+    mk.renderOrder = 5;
+    mk.position.set(s.x, s.y + s.h + 0.55, s.z);
+    mk.userData.base = mk.position.y;
+    this.root.add(mk);
+    this.markers.push(mk);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.46, 32), new THREE.MeshBasicMaterial({ color: 0xffc23d, transparent: true, opacity: 0.85, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(s.standX, 0.08, s.standZ);
+    this.root.add(ring);
+    this.guideRing = ring;
+  }
+
+  /** Walk to a hotspot and use it, as if it had been clicked. */
+  walkToSpot(id: string) {
+    const s = this.def.hotspots.find((h) => h.id === id);
+    if (s) this.walkTo(s.standX, s.standZ, s.id);
+  }
+
+  has(id: string) { return this.def.hotspots.some((h) => h.id === id); }
+
+  /** Where a hotspot's top is on screen (for speech bubbles). */
+  screenOf(id: string): { x: number; y: number } | null {
+    const s = this.def.hotspots.find((h) => h.id === id);
+    return s ? this.toScreen(s.x, s.y + s.h + 0.15, s.z) : null;
+  }
+
+  /** The first-visit camera: start wide and settle in. */
+  intro() { this.zoomT = 0; }
 
   private clear() {
     this.handles.forEach((h) => h.dispose());
@@ -150,6 +195,7 @@ export class World {
     this.parts.forEach((p) => { p.pts.geometry.dispose(); (p.pts.material as THREE.Material).dispose(); });
     this.parts = [];
     this.wanderers = [];
+    this.flameGroup = null;
     this.scene.remove(this.root);
     this.root = new THREE.Group();
     this.scene.add(this.root);
@@ -206,7 +252,7 @@ export class World {
     m.position.set(s.x, s.y + s.h / 2, s.z);
     this.root.add(m);
     this.hits.push({ mesh: m, spot: s });
-    if (s.marker) {
+    if (s.marker && false) {
       const mk = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: 0xffb020, depthTest: false }));
       mk.renderOrder = 5;
       mk.position.set(s.x, s.y + s.h + 0.55, s.z);
@@ -236,8 +282,13 @@ export class World {
     this.place(P.shieldDecor(), -4.86, 2.1, 1.0, Math.PI / 2);
     this.place(P.herbs(), -4.86, 2.7, -2.4, Math.PI / 2);
     for (const z of [-1.0, 2.5]) this.place(P.sconce(), -4.84, 1.7, z, Math.PI / 2);
-    for (const x of [-4.0, 4.3]) this.place(P.sconce(), x, 1.7, -3.84);
+    for (const x of [-4.75, 4.3]) this.place(P.sconce(), x, 1.7, -3.84);
     this.place(P.crates(), 4.25, 0.0625, -1.1);
+    this.place(P.painting(), -3.85, 2.25, -3.86);
+    this.place(P.painting(), -4.86, 2.2, 3.0, Math.PI / 2);
+    this.flames(-2.4, 0.13, -3.35);
+    this.lightShaft(-4.85, -1.6);
+    this.lightShaft(-4.85, 1.45);
     this.place(P.bench(1.8), -4.45, 0.0625, 1.4, Math.PI / 2);
     for (const [x, z] of [[-2.4, 1.2], [1.05, 1.75]]) this.place(P.candle(), x, 0.86, z);
     this.place(P.plant(), -4.45, 0.0625, 3.4);
@@ -433,8 +484,21 @@ export class World {
       n.a.frame();
     }
     for (const m of this.markers) { m.position.y = m.userData.base + Math.sin(t * 3) * 0.08; m.rotation.y = t * 2; }
+    if (this.guideRing) { const k = 1 + Math.sin(t * 4) * 0.12; this.guideRing.scale.set(k, k, k); (this.guideRing.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(t * 4) * 0.3; }
+    if (this.zoomT >= 0) {
+      this.zoomT = Math.min(1, this.zoomT + dt / 2.2);
+      const e = 1 - Math.pow(1 - this.zoomT, 3);
+      this.camera.zoom = 0.55 + 0.45 * e;
+      this.camera.updateProjectionMatrix();
+      if (this.zoomT >= 1) this.zoomT = -1;
+    }
     for (const ps of this.parts) this.stepParticles(ps, dt, t);
     for (const w of this.wanderers) this.stepWanderer(w, dt, t);
+    if (this.flameGroup) {
+      const k = Math.floor(t * 9) % 3;
+      this.flameGroup.children.forEach((c, i) => { c.visible = i === k; });
+      this.flameGroup.scale.y = 1 + Math.sin(t * 13) * 0.12;
+    }
     if (this.fireLight) this.fireLight.intensity = 5.5 + Math.sin(t * 9) * 0.6 + Math.sin(t * 23) * 0.4;
     // billboards face the camera around Y
     for (const a of this.actors) a.mesh.rotation.y = YAW;
@@ -553,6 +617,43 @@ export class World {
   private portalFx(x: number, z: number) {
     this.particles(40, 0xc9a2ff, 3, (i, p) => { const a = Math.random() * 6.28; p[i * 3] = x - 0.1; p[i * 3 + 1] = 0.3 + Math.random() * 2.4; p[i * 3 + 2] = z + Math.cos(a) * 0.8; },
       (i, p, _v, dt, t) => { p[i * 3] -= dt * 0.25; p[i * 3 + 1] += Math.sin(t * 2 + i) * dt * 0.2; });
+  }
+
+  /** Flickering flames: a few flame meshes swapped and stretched each frame. */
+  private flames(x: number, y: number, z: number) {
+    const g = new THREE.Group();
+    for (let k = 0; k < 3; k++) {
+      const { stdBuf, emiBuf, worldHeight } = meshVoxelGrid(P.flameCore());
+      const h = createSpriteStackHandleFromBuffers(stdBuf, emiBuf, worldHeight);
+      h.group.scale.setScalar(P.MODEL_SCALE);
+      h.setEmissiveStrength(1.6);
+      h.group.visible = k === 0;
+      g.add(h.group);
+      this.handles.push(h);
+    }
+    g.position.set(x, y, z);
+    g.userData.flame = true;
+    this.root.add(g);
+    this.flameGroup = g;
+  }
+
+  /** Daylight falling through a window: a soft additive beam toward the floor. */
+  private lightShaft(x: number, z: number) {
+    const cv = document.createElement("canvas");
+    cv.width = 4; cv.height = 64;
+    const ctx = cv.getContext("2d")!;
+    const gr = ctx.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, "rgba(255,247,220,0.75)");
+    gr.addColorStop(1, "rgba(255,247,220,0)");
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, 4, 64);
+    const tex = new THREE.CanvasTexture(cv);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 3.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    // from the window (high on the left wall) slanting down into the room
+    m.position.set(x + 1.25, 1.55, z + 0.25);
+    m.rotation.set(0, Math.PI / 2, 0);
+    m.rotateX(-0.62);
+    m.renderOrder = 4;
+    this.root.add(m);
   }
 
   private wander(canvas: HTMLCanvasElement, x: number, z: number) {
