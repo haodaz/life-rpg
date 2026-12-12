@@ -1,6 +1,7 @@
 // One turn end to end: load the hero, fetch model steps if needed, play, save, mirror.
 // Shared by the Linq webhook and /api/brain. Also the clock that springs traps and sends morning reports.
-import { morningReport, play, ruleIntent, splitTodos, todoPreview, trapMessage, type Outcome, type Player, type Reply } from "./engine";
+import { randomBytes } from "node:crypto";
+import { PROFILE_URL, morningReport, play, ruleIntent, splitTodos, todoPreview, trapMessage, type Outcome, type Player, type Reply } from "./engine";
 import { understand } from "./understand";
 import { parseWhen } from "./when";
 import { spawnFor } from "./bestiary";
@@ -9,6 +10,22 @@ import { addTurn, getStore } from "./store";
 import { redact } from "./privacy";
 
 export type TurnResult = Outcome & { ms: number; isNewPlayer: boolean; firstToday: boolean; model: boolean };
+
+/** The public site URL, for links sent over iMessage. */
+export function siteUrl(): string {
+  const u = process.env.PUBLIC_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
+  return u.replace(/\/$/, "");
+}
+
+/** The hero behind a private hero-page token, or null. */
+export async function heroByToken(token: string): Promise<Player | null> {
+  if (!/^[A-Za-z0-9_-]{16}$/.test(token)) return null;
+  const store = getStore();
+  const playerKey = await store.get<string>(`hero:${token}`);
+  if (!playerKey) return null;
+  const p = await store.get<Player>(`player:${playerKey}`);
+  return p && p.web === token ? p : null;
+}
 
 const ROSTER = "roster"; // players reachable by iMessage: { [playerKey]: chatId }
 
@@ -37,6 +54,14 @@ export async function takeTurn(opts: { playerKey: string; text: string; mirror: 
     now, rng: Math.random, stepsFor: (t) => steps.get(t), intent: got?.intent, answer: got?.answer,
   });
   if (opts.chatId) outcome.player.chatId = opts.chatId;
+  if (outcome.intent === "profile") {
+    // Mint (or re-mint) the private hero-page token; the old one stops resolving.
+    if (prev?.web && prev.web !== outcome.player.web) await store.set(`hero:${prev.web}`, null);
+    if (!outcome.player.web) outcome.player.web = randomBytes(12).toString("base64url");
+    await store.set(`hero:${outcome.player.web}`, opts.playerKey);
+    const url = `${siteUrl()}/hero/${outcome.player.web}`;
+    for (const r of outcome.replies) r.text = r.text.split(PROFILE_URL).join(url);
+  }
   await store.set(key, outcome.player);
   if (opts.chatId && (!prev || prev.chatId !== opts.chatId)) {
     const roster = (await store.get<Record<string, string>>(ROSTER)) ?? {};

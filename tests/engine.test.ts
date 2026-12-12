@@ -287,4 +287,14 @@ describe("language and questions", () => {
     const { p } = run([["laundry", at(DAY1)], ["laundry done", at(DAY1, 0.9)]]);
     expect(p.gear ?? {}).toEqual({});
   });
+
+  it("answers 'profile' with a private link placeholder, and 'new link' clears the old token", () => {
+    const { p, out } = run([["START", at(DAY1)], ["profile", at(DAY1)]]);
+    expect(out[1][0]).toContain("{{PROFILE_URL}}");
+    expect(out[1][0]).toContain("nobody can change it");
+    const withToken = { ...p, web: "abcdefghijklmnop" };
+    const o = play(withToken, "hash1", "new link", at(DAY1));
+    expect(o.intent).toBe("profile");
+    expect(o.player.web).toBeUndefined();
+  });
 });

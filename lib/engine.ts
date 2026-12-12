@@ -56,7 +56,11 @@ export type Player = {
   name?: string; // hero name the player picked
   feats?: Partial<Record<Stat, number>>; // real wins that raise each attribute
   gear?: Partial<Record<Slot, string>>; // equipped gear ids, one per slot
+  web?: string; // secret token for the private hero page (/hero/<token>)
 };
+
+/** Replaced with the player's private hero-page link by the turn runner (it owns the token and the site URL). */
+export const PROFILE_URL = "{{PROFILE_URL}}";
 
 // ---------- gear: monsters drop it, the hero wears it ----------
 
@@ -264,6 +268,7 @@ function sheetText(p: Player): string {
       const g = p.gear?.[sl] ? GEAR[p.gear[sl]!] : undefined;
       return `${S(p, SLOT_NAME[sl][0], SLOT_NAME[sl][1])}: ${g ? `${g.emoji} ${S(p, g.name, g.zh)} (${g.stat.toUpperCase()} +${g.bonus})` : "—"}`;
     }).join("\n") +
+    S(p, `\n\n🗺️ Text "profile" for your hero page on the web.`, "\n\n🗺️ 发「主页」看网页版英雄档案。") +
     (p.name ? "" : S(p, `\n\n🗡️ Unnamed. Text "name Aria" to choose your name.`, "\n\n🗡️ 还没有名字。发「我叫 阿瑞亚」给自己起个名字。"))
   );
 }
@@ -364,7 +369,7 @@ const helpText = (p: Player) =>
       "• 「洗衣服做完了」/「完成 2」→ 打倒它\n" +
       "• 「砍 报税」→ 砍掉大怪物的一个头（完成一步）\n" +
       "• 「跳过 报税」→ 撤退（它今晚会长大）\n" +
-      "• 「状态」→ 英雄卡 ·「菜单」→ 全部选项\n" +
+      "• 「状态」→ 角色卡 ·「主页」→ 网页英雄档案 ·「菜单」→ 全部选项\n" +
       "• 「English」→ switch to English"
     : `${banner("HOW TO FIGHT")}\n` +
       "• Text to-dos, commas between → monsters appear\n" +
@@ -372,7 +377,7 @@ const helpText = (p: Player) =>
       "• \"laundry done\" / \"done 2\" → strike it down\n" +
       "• \"hit tax\" → cut one head off a big one\n" +
       "• \"skip tax\" → retreat (it grows overnight)\n" +
-      "• \"status\" → your hero card · \"menu\" → everything\n" +
+      "• \"status\" → character sheet · \"profile\" → your hero page · \"menu\" → everything\n" +
       "• \"中文\" → 切换到中文";
 
 const TZ_NAMES: Record<string, string> = {
@@ -443,6 +448,7 @@ export type Parsed =
   | { t: "lang"; to: Lang | null }
   | { t: "question"; text: string }
   | { t: "name"; name: string }
+  | { t: "profile"; reset: boolean }
   | { t: "buy"; what: string } | { t: "use"; what: string; target: string | null }
   | { t: "todos"; text: string };
 
@@ -464,6 +470,8 @@ function parse(raw: string): Parsed {
     const name = nm[1].replace(/[^\p{L}\p{N} '\-]/gu, "").trim().slice(0, 16);
     if (name) return { t: "name", name };
   }
+  if (/^(?:profile|my profile|hero page|my page|web|website|link|主页|我的主页|档案|英雄主页|网页|链接)$/.test(l)) return { t: "profile", reset: false };
+  if (/^(?:new link|reset link|new profile link|换链接|新链接|重置链接)$/.test(l)) return { t: "profile", reset: true };
   if (LANG_ASK.test(l)) return { t: "lang", to: null };
   if (TO_ZH.test(l)) return { t: "lang", to: "zh" };
   if (TO_EN.test(l)) return { t: "lang", to: "en" };
@@ -591,11 +599,11 @@ export function play(prev: Player | null, id: string, raw: string, ctx: Ctx): Ou
     replies.push({
       text: S(p,
         "⚔️ Life is an RPG. But you are the hero.\n\n" +
-        "You wake in a tavern at the edge of the wilds. Outside, your real to-dos have turned into monsters.\n\n" +
+        "🏮 The Keeper of the Sleeping Dragon sent word: \"Our realm runs on Hearthlight, made each time you finish a real deed in your world. Tell us what your world needs done.\"\n\n" +
         "Text me today's quests, commas between them. Finish one, tell me, and you win the fight. Add a time and I'll text you when it's time to strike.\n\n" +
         "Try: laundry at 7pm, tax form, call mom\n🗡️ What name shall you be known by? Text: name Aria\n🌐 中文？Text 中文",
         "⚔️ 人生是一场 RPG，而你是主角。\n\n" +
-        "你在荒野边的一间酒馆里醒来。门外，你现实里的待办事项都变成了怪物。\n\n" +
+        "🏮 沉睡巨龙酒馆的守炉人捎来口信：「我们的世界靠炉光维系，而炉光来自你在现实里做完的每一件事。告诉我们，你的世界需要做什么。」\n\n" +
         "把今天的任务发给我，用逗号隔开。做完一件告诉我，你就赢下这一战。写上时间，我会到点发消息叫你出击。\n\n" +
         "试试：晚上7点洗衣服，报税，给妈妈打电话\n🗡️ 冒险者，你叫什么名字？发：我叫 阿瑞亚\n🌐 English? Text English",
       ),
@@ -634,6 +642,17 @@ export function play(prev: Player | null, id: string, raw: string, ctx: Ctx): Ou
       const { level } = xpIntoLevel(p.xp);
       replies.push({ text: S(p, `🗡️ So be it. Hail, ${p.name} the ${title(level)}!`, `🗡️ 好。向你致敬，${titleFor(p, level)}${p.name}！`) });
       return { player: p, replies, intent: "name" };
+    }
+
+    case "profile": {
+      if (parsed.reset) p.web = undefined; // the turn runner mints a new token; the old link stops working
+      replies.push({
+        text: S(p,
+          `${banner("🗺️ YOUR REALM")}\nYour hero page, the whole world in full color:\n${PROFILE_URL}\n\nIt's private: anyone with the link can look, nobody can change it. The only way to grow it is out here, in real life. Text "new link" to replace it.`,
+          `${banner("🗺️ 你的王国")}\n你的英雄主页，完整的世界都在这里：\n${PROFILE_URL}\n\n这是私人链接：有链接的人能看，但谁都改不了。让它成长的唯一办法，是在现实里做事。发「新链接」可以换一个。`,
+        ),
+      });
+      return { player: p, replies, intent: "profile" };
     }
 
     case "question": {

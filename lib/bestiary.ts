@@ -8,7 +8,7 @@ export type Kind =
 type Entry = { keys: string[]; zhKeys: string[]; name: string; zh: string; emoji: string; kind: Kind; level: number };
 
 // Order matters: the first entry with a matching key wins.
-const BESTIARY: Entry[] = [
+export const BESTIARY: Entry[] = [
   { keys: ["tax", "taxes", "irs"], zhKeys: ["税"], name: "Tax Hydra", zh: "报税九头蛇", emoji: "📄", kind: "hydra", level: 5 },
   { keys: ["mom", "dad", "grandma", "grandpa", "family", "parents", "sister", "brother", "friend"], zhKeys: ["妈", "爸", "奶奶", "爷爷", "外婆", "外公", "姥姥", "家人", "父母", "姐", "哥", "弟", "妹", "朋友"], name: "Spirit of Missing", zh: "思念之灵", emoji: "📞", kind: "spirit", level: 1 },
   { keys: ["laundry", "wash", "clothes", "fold", "ironing"], zhKeys: ["洗衣", "衣服", "叠衣", "熨"], name: "Laundry Golem", zh: "洗衣魔像", emoji: "🧺", kind: "golem", level: 2 },
