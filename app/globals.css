@@ -190,3 +190,87 @@ img { max-width: 100%; display: block; }
   .dialog-text { font-size: 16px; }
   .realm-hero { height: 240px; }
 }
+
+/* ---------- the game world ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.game { position: fixed; inset: 0; background: var(--bg); overflow: hidden; }
+.game-canvas { position: absolute; inset: 0; }
+.game-loading { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--serif); font-size: 20px; color: var(--sub); }
+.hud-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; align-items: center; gap: 12px; pointer-events: none; }
+.hud-top > * { pointer-events: auto; }
+.hud-brand { display: flex; flex-direction: column; background: rgba(255, 250, 240, 0.92); border: 2px solid var(--line); border-radius: 12px; padding: 6px 14px; box-shadow: 0 4px 0 rgba(59, 47, 42, 0.2); }
+.hud-brand b { font-family: var(--serif); font-size: 18px; line-height: 1.1; }
+.hud-brand span { font-size: 12px; color: var(--sub); }
+.hud-next { flex: 1; display: flex; align-items: center; gap: 10px; max-width: 520px; margin: 0 auto; background: rgba(255, 250, 240, 0.92); border: 2px solid var(--line); border-radius: 12px; padding: 8px 14px; font-weight: 600; font-size: 14px; box-shadow: 0 4px 0 rgba(59, 47, 42, 0.2); }
+.hud-next-k { font-size: 11px; letter-spacing: 0.16em; color: var(--gold); font-weight: 800; }
+.hover-tag { position: absolute; transform: translate(-50%, -100%); background: var(--paper); border: 2px solid var(--line); border-radius: 8px; padding: 3px 10px; font-family: var(--serif); font-weight: 700; font-size: 14px; pointer-events: none; white-space: nowrap; box-shadow: 0 3px 0 rgba(59, 47, 42, 0.25); }
+.hud-bottom { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+.hud-bottom button { border: 2px solid var(--line); background: rgba(255, 250, 240, 0.94); border-radius: 10px; padding: 8px 14px; font: inherit; font-weight: 700; font-size: 13px; letter-spacing: 0.04em; cursor: pointer; box-shadow: 0 3px 0 rgba(59, 47, 42, 0.25); }
+.hud-bottom button.on { background: var(--gold); color: #fff; }
+.hud-hint { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); margin: 0; font-size: 12px; color: var(--sub); background: rgba(255, 250, 240, 0.8); padding: 3px 10px; border-radius: 999px; pointer-events: none; }
+
+.overlay { position: fixed; inset: 0; background: rgba(43, 35, 32, 0.28); display: grid; place-items: center; padding: 16px; z-index: 20; animation: fadein 0.2s ease-out; }
+.sheet-panel { position: relative; width: min(860px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; background: var(--paper); border: 3px solid var(--line); border-radius: 18px; padding: 26px 22px 22px; box-shadow: 0 10px 0 rgba(59, 47, 42, 0.25); animation: rise 0.25s ease-out; }
+.sheet-panel::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 8px; border-radius: 15px 15px 0 0; background: repeating-linear-gradient(90deg, var(--red) 0 14px, var(--paper) 14px 22px, var(--gold) 22px 36px, var(--paper) 36px 44px); }
+.sheet-panel h2 { font-family: var(--serif); margin: 2px 0 6px; font-size: 26px; }
+.sheet-panel h3.mt { font-family: var(--serif); margin: 20px 0 8px; }
+.sheet-panel .x { position: absolute; top: 14px; right: 14px; width: 36px; height: 36px; border: 2px solid var(--line); background: var(--paper2); border-radius: 10px; font-size: 16px; cursor: pointer; }
+.sheet-panel .steps { margin-top: 14px; }
+.sheet-panel .phone { margin-top: 18px; }
+.sheet-panel .cta { margin-top: 16px; }
+.wares { display: grid; gap: 10px; margin-top: 10px; }
+.ware { display: flex; gap: 12px; align-items: flex-start; border: 2px solid var(--soft); border-radius: 12px; padding: 10px 12px; background: #fff; }
+.ware-i { font-size: 28px; }
+.ware p { margin: 2px 0 0; color: var(--sub); font-size: 14px; }
+.gear-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; font-size: 14px; }
+.gear { border: 1px solid var(--soft); border-radius: 10px; padding: 6px 10px; background: var(--paper2); }
+.gear em { color: var(--gold); font-style: normal; font-weight: 700; font-size: 12px; }
+.heroes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px; }
+.heroes figure { margin: 0; text-align: center; }
+.heroes img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 2px solid var(--soft); }
+.heroes figcaption { font-family: var(--serif); font-weight: 700; font-size: 13px; margin-top: 4px; }
+.heroes figcaption span { display: block; font-family: Inter, sans-serif; font-weight: 500; color: var(--sub); font-size: 11px; }
+.links { margin-top: 16px; font-size: 14px; }
+
+.overlay.talk { display: block; padding: 0; background: rgba(43, 35, 32, 0.18); cursor: pointer; }
+.overlay.talk .dialog { position: fixed; left: 50%; transform: translateX(-50%); width: min(820px, calc(100% - 24px)); right: auto; bottom: 20px; }
+.turn-art { position: fixed; left: 50%; top: 46%; transform: translate(-50%, -50%); width: min(980px, 94vw); border-radius: 18px; border: 3px solid var(--line); box-shadow: 0 12px 0 rgba(59, 47, 42, 0.25); animation: turn 0.9s ease-out; }
+
+@media (max-width: 760px) {
+  .hud-next { display: none; }
+  .hud-top { justify-content: space-between; }
+  .heroes { grid-template-columns: repeat(3, 1fr); }
+  .turn-art { top: 34%; }
+  .hud-bottom button { padding: 7px 9px; font-size: 12px; }
+}
+
+/* ---------- dialogue scenes (after drago's Talk), light key ---------- */
+.tk { position: fixed; inset: 0; z-index: 30; cursor: pointer; background: var(--bg); animation: fadein 0.35s ease-out; overflow: hidden; }
+.tk-bg { position: absolute; inset: -3%; background: center / cover no-repeat; filter: brightness(1.04) saturate(0.95) blur(2px); transform: scale(1.03); }
+.tk-art { position: absolute; inset: 0; background: center / cover no-repeat; animation: tk-push 14s ease-out forwards; }
+@keyframes tk-push { from { transform: scale(1.06); } to { transform: scale(1); } }
+.tk-veil { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(255, 250, 240, 0.96) 0, rgba(255, 250, 240, 0.55) 26%, rgba(255, 250, 240, 0) 52%); pointer-events: none; }
+.tk-fig { position: absolute; left: 50%; bottom: 0; height: 92%; width: auto; max-width: 92vw; object-fit: contain; object-position: bottom; transform-origin: 50% 100%; translate: -50% 0; animation: tk-rise 0.5s ease-out, tk-breathe 4.2s ease-in-out 0.5s infinite; filter: drop-shadow(0 18px 30px rgba(80, 55, 20, 0.22)); pointer-events: none; }
+@keyframes tk-rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@keyframes tk-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.004, 1.012); } }
+.tk-box { position: absolute; left: 50%; bottom: 4%; transform: translateX(-50%); width: min(880px, calc(100% - 28px)); padding: 18px 28px 22px; background: rgba(255, 250, 240, 0.9); box-shadow: inset 5px 0 0 var(--tkc); backdrop-filter: blur(6px); }
+.tk-name { font-family: var(--serif); font-weight: 700; font-size: 20px; letter-spacing: 0.22em; color: var(--tkc); margin-bottom: 6px; text-transform: uppercase; }
+.tk-line { min-height: 3.4em; margin: 0; font-size: 19px; line-height: 1.7; color: var(--ink); }
+.tk-next { position: absolute; right: 22px; bottom: 12px; font-size: 18px; color: var(--tkc); animation: tk-blink 0.9s infinite alternate; }
+@keyframes tk-blink { from { opacity: 0.25; } to { opacity: 1; } }
+.tk-end { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 10px; cursor: default; }
+.tk-skip { position: absolute; right: 18px; top: 16px; z-index: 2; padding: 7px 16px; border: 0; background: rgba(255, 250, 240, 0.9); color: var(--ink); font: inherit; font-weight: 700; letter-spacing: 0.12em; cursor: pointer; }
+
+/* panels: one frame only, nothing boxed inside it */
+.sheet-panel .step, .ware, .gear, .beast, .region, .phone, .heroes img, .portrait, .monster, .slot { border: 0 !important; box-shadow: none !important; }
+.sheet-panel .step { background: transparent; padding: 6px 4px; }
+.ware { background: transparent; padding: 8px 0; border-bottom: 1px solid var(--soft) !important; border-radius: 0; }
+.gear { background: transparent; padding: 3px 0; }
+.beast { background: transparent; padding: 4px; }
+.beast img, .region img, .heroes img { border-radius: 12px; }
+.region { background: transparent; }
+.sheet-panel .phone { background: var(--paper2); }
+@media (max-width: 760px) {
+  .tk-fig { height: 72%; bottom: 18%; }
+  .tk-line { font-size: 16px; }
+}

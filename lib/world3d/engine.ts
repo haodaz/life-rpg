@@ -1,0 +1,610 @@
+// The walkable world (client only): two spaces built from voxel props, pixel sprites walking on them,
+// an orthographic camera looking down at a cut-away corner like drago's dens and the Merry Shipmas world.
+import * as THREE from "three";
+import { meshVoxelGrid } from "../voxel/VoxelMesher";
+import { createSpriteStackHandleFromBuffers, type SpriteStackHandle } from "../voxel/VoxelMaterial";
+import type { VoxelBuilder } from "../voxel/VoxelBuilder";
+import * as P from "./props";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { FH, FW, dragonSheet, heroSheet, keeperSheet, merchantSheet, villagerSheet, type Dir } from "./sprites";
+
+type Particles = { pts: THREE.Points; vel: Float32Array; life: Float32Array; spawn: (i: number, p: Float32Array) => void; drift: (i: number, p: Float32Array, v: Float32Array, dt: number, t: number) => void };
+type Wanderer = { a: Actor; target: [number, number] | null; wait: number };
+
+export type SpaceId = "tavern" | "square";
+export type Hotspot = { id: string; label: string; x: number; z: number; y: number; standX: number; standZ: number; w: number; h: number; d: number; marker?: boolean };
+type Box = { x0: number; z0: number; x1: number; z1: number };
+type SpaceDef = { bounds: Box; blockers: Box[]; hotspots: Hotspot[]; spawn: [number, number]; view: Box; fill: number };
+
+export type WorldEvents = {
+  onHover: (label: string | null, x: number, y: number) => void;
+  onInteract: (id: string) => void;
+};
+
+const PX = 1 / 15; // world units per sprite pixel: hero about 1.8 units tall
+const SPEED = 2.6;
+const YAW = 0.66;
+const PITCH = 0.62;
+
+class Actor {
+  mesh: THREE.Mesh;
+  private tex: THREE.CanvasTexture;
+  dir: Dir = "down";
+  flip = false;
+  pose = 0;
+  constructor(canvas: HTMLCanvasElement, scale = PX) {
+    this.tex = new THREE.CanvasTexture(canvas);
+    this.tex.magFilter = THREE.NearestFilter;
+    this.tex.minFilter = THREE.NearestFilter;
+    this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.tex.repeat.set(1 / 3, 1 / 3);
+    const geo = new THREE.PlaneGeometry(FW * scale, FH * scale);
+    geo.translate(0, (FH * scale) / 2, 0);
+    const mat = new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.renderOrder = 2;
+    this.frame();
+  }
+  frame() {
+    const row = this.dir === "down" ? 0 : this.dir === "up" ? 1 : 2;
+    // canvas rows go top to bottom; texture v goes bottom to top
+    this.tex.repeat.x = this.flip ? -1 / 3 : 1 / 3;
+    this.tex.offset.x = (this.pose + (this.flip ? 1 : 0)) / 3;
+    this.tex.offset.y = 1 - (row + 1) / 3;
+  }
+  dispose() { this.tex.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.geometry.dispose(); }
+}
+
+function shadowBlob(r: number) {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 20), new THREE.MeshBasicMaterial({ color: 0x3b2a22, transparent: true, opacity: 0.22, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.075;
+  return m;
+}
+
+export class World {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
+  private root = new THREE.Group();
+  private handles: SpriteStackHandle[] = [];
+  private actors: Actor[] = [];
+  private hero!: Actor;
+  private heroShadow!: THREE.Mesh;
+  private npcs: { a: Actor; t: number; rate: number; poses: number[] }[] = [];
+  private hits: { mesh: THREE.Mesh; spot: Hotspot }[] = [];
+  private markers: THREE.Mesh[] = [];
+  private def!: SpaceDef;
+  private path: [number, number][] = [];
+  private pending: string | null = null;
+  private fireLight: THREE.PointLight | null = null;
+  private raf = 0;
+  private clock = new THREE.Clock();
+  private ray = new THREE.Raycaster();
+  private hovered: Hotspot | null = null;
+  private composer!: EffectComposer;
+  private bloom!: UnrealBloomPass;
+  private parts: Particles[] = [];
+  private wanderers: Wanderer[] = [];
+  private follow = false;
+  private half = { hw: 1, hh: 1 };
+  private camAt = new THREE.Vector3();
+  space: SpaceId = "tavern";
+  paused = false;
+
+  constructor(private el: HTMLElement, private ev: WorldEvents) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: "low-power" });
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    // No global tone curve: it would grey the parchment backdrop once bloom runs; lights set the exposure instead.
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.domElement.style.cssText = "width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none";
+    el.appendChild(this.renderer.domElement);
+    this.scene.add(this.root);
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.5, 0.86);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.renderer.domElement.addEventListener("pointerdown", this.onDown);
+    this.renderer.domElement.addEventListener("pointermove", this.onMove);
+    window.addEventListener("resize", this.resize);
+    this.go("tavern");
+    this.loop();
+    (window as unknown as { __world?: World }).__world = this;
+  }
+
+  // ---------- spaces ----------
+
+  go(space: SpaceId, from?: string) {
+    this.space = space;
+    this.clear();
+    this.def = space === "tavern" ? this.buildTavern() : this.buildSquare();
+    this.scene.background = new THREE.Color(this.def.fill);
+    this.hero = this.addActor(heroSheet());
+    this.heroShadow = shadowBlob(0.42);
+    this.root.add(this.heroShadow);
+    let [sx, sz] = this.def.spawn;
+    if (from === "door" && space === "square") [sx, sz] = [0, -2.6];
+    if (from === "door" && space === "tavern") [sx, sz] = [3.4, -2.6];
+    this.hero.mesh.position.set(sx, 0.07, sz);
+    this.path = [];
+    this.pending = null;
+    this.resize();
+  }
+
+  private clear() {
+    this.handles.forEach((h) => h.dispose());
+    this.actors.forEach((a) => a.dispose());
+    this.handles = [];
+    this.actors = [];
+    this.npcs = [];
+    this.hits = [];
+    this.markers = [];
+    this.fireLight = null;
+    this.parts.forEach((p) => { p.pts.geometry.dispose(); (p.pts.material as THREE.Material).dispose(); });
+    this.parts = [];
+    this.wanderers = [];
+    this.scene.remove(this.root);
+    this.root = new THREE.Group();
+    this.scene.add(this.root);
+  }
+
+  private place(grid: VoxelBuilder, x: number, y: number, z: number, rotY = 0) {
+    const { stdBuf, emiBuf, worldHeight } = meshVoxelGrid(grid);
+    const h = createSpriteStackHandleFromBuffers(stdBuf, emiBuf, worldHeight);
+    h.group.scale.setScalar(P.MODEL_SCALE);
+    h.group.position.set(x, y, z);
+    h.group.rotation.y = rotY;
+    h.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    h.setEmissiveStrength(1.1);
+    this.root.add(h.group);
+    this.handles.push(h);
+  }
+
+  private addActor(canvas: HTMLCanvasElement, scale = PX) {
+    const a = new Actor(canvas, scale);
+    this.root.add(a.mesh);
+    this.actors.push(a);
+    return a;
+  }
+
+  private npc(canvas: HTMLCanvasElement, x: number, z: number, poses: number[], rate: number, scale = PX) {
+    const a = this.addActor(canvas, scale);
+    a.mesh.position.set(x, 0.07, z);
+    const s = shadowBlob(0.38);
+    s.position.set(x, 0.075, z);
+    this.root.add(s);
+    this.npcs.push({ a, t: Math.random(), rate, poses });
+    return a;
+  }
+
+  private lights(sun: number, sky: number, ground: number, fireAt?: [number, number, number]) {
+    this.root.add(new THREE.HemisphereLight(sky, ground, 1.5));
+    this.root.add(new THREE.AmbientLight(0xfff4e6, 0.5));
+    const d = new THREE.DirectionalLight(sun, 2.0);
+    d.position.set(6, 10, 7);
+    d.castShadow = true;
+    d.shadow.mapSize.set(2048, 2048);
+    Object.assign(d.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 0.5, far: 30 });
+    d.shadow.bias = -0.0008;
+    this.root.add(d);
+    if (fireAt) {
+      this.fireLight = new THREE.PointLight(0xffa64d, 6, 6, 1.5);
+      this.fireLight.position.set(...fireAt);
+      this.root.add(this.fireLight);
+    }
+  }
+
+  private spot(s: Hotspot) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.h, s.d), new THREE.MeshBasicMaterial({ visible: false }));
+    m.position.set(s.x, s.y + s.h / 2, s.z);
+    this.root.add(m);
+    this.hits.push({ mesh: m, spot: s });
+    if (s.marker) {
+      const mk = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: 0xffb020, depthTest: false }));
+      mk.renderOrder = 5;
+      mk.position.set(s.x, s.y + s.h + 0.55, s.z);
+      mk.userData.base = mk.position.y;
+      this.root.add(mk);
+      this.markers.push(mk);
+    }
+  }
+
+  private buildTavern(): SpaceDef {
+    const W = 10, D = 8;
+    this.place(P.tavernShell(W, D, 4), 0, 0, 0);
+    this.place(P.rug(3.4, 2.6), -0.6, 0.0625, 0.9);
+    this.place(P.fireplace(), -2.4, 0.0625, -3.4);
+    this.place(P.questBoard(), 0.2, 1.3, -3.78);
+    this.place(P.shelf(2.2), 1.75, 0.0625, -3.62);
+    this.place(P.counter(2.8), 1.75, 0.0625, -2.3);
+    this.place(P.table(), -2.6, 0.0625, 1.4);
+    this.place(P.table(), 1.2, 0.0625, 1.9);
+    for (const [x, z] of [[-3.4, 1.4], [-1.8, 1.4], [-2.6, 2.3], [0.4, 1.9], [2.0, 1.9], [1.2, 2.8]]) this.place(P.stool(), x, 0.0625, z);
+    this.place(P.barrel(), 4.3, 0.0625, 0.3);
+    this.place(P.barrel(), 4.3, 0.0625, 1.1);
+    this.place(P.barrel(), 3.6, 0.0625, 0.6);
+    this.place(P.hearthApron(2.6, 0.9), -2.4, 0.0625, -2.45);
+    this.place(P.banner(), -0.9, 1.9, -3.86);
+    this.place(P.banner(0x7d9c6c, 0x5f7d52), 2.95, 2.3, -3.86);
+    this.place(P.shieldDecor(), -4.86, 2.1, 1.0, Math.PI / 2);
+    this.place(P.herbs(), -4.86, 2.7, -2.4, Math.PI / 2);
+    for (const z of [-1.0, 2.5]) this.place(P.sconce(), -4.84, 1.7, z, Math.PI / 2);
+    for (const x of [-4.0, 4.3]) this.place(P.sconce(), x, 1.7, -3.84);
+    this.place(P.crates(), 4.25, 0.0625, -1.1);
+    this.place(P.bench(1.8), -4.45, 0.0625, 1.4, Math.PI / 2);
+    for (const [x, z] of [[-2.4, 1.2], [1.05, 1.75]]) this.place(P.candle(), x, 0.86, z);
+    this.place(P.plant(), -4.45, 0.0625, 3.4);
+    this.place(P.plant(), 4.45, 0.0625, 3.4);
+    this.lights(0xfff0d6, 0xfff6e8, 0xc99a6b, [-2.4, 0.9, -2.7]);
+    this.npc(keeperSheet(), -0.15, -2.35, [0, 2], 1.1);
+    this.npc(merchantSheet(), -4.0, -0.6, [0, 2], 0.8);
+    this.npc(dragonSheet(), -2.4, -2.45, [0, 1], 0.55, PX * 0.85);
+    this.npc(villagerSheet({ top: "#6f8fb3", topS: "#55739a", hair: "#3b2a22" }), -3.35, 2.05, [0, 0, 0, 2], 0.5);
+    this.npc(villagerSheet({ top: "#d98b5f", topS: "#b86f48", hair: "#e3c27a", apron: "#f1e6cf" }), 2.05, 2.55, [0, 0, 2], 0.6);
+    this.emberFx(-2.4, 0.5, -3.3);
+    this.dustFx(-4.5, 4.5, -3.5, 3.5);
+    const hs: Hotspot[] = [
+      { id: "keeper", label: "The Keeper", x: -0.15, z: -2.35, y: 0, standX: -0.15, standZ: -1.3, w: 1.0, h: 2.2, d: 0.8, marker: true },
+      { id: "board", label: "Quest board", x: 0.2, z: -3.75, y: 1.3, standX: 0.2, standZ: -2.9, w: 1.9, h: 1.5, d: 0.5 },
+      { id: "merchant", label: "Merchant", x: -4.0, z: -0.6, y: 0, standX: -3.0, standZ: -0.4, w: 1.2, h: 1.8, d: 1.0 },
+      { id: "hearth", label: "The hearth", x: -2.4, z: -3.0, y: 0, standX: -2.4, standZ: -1.7, w: 2.3, h: 2.4, d: 1.4 },
+      { id: "table", label: "Practice table", x: 1.2, z: 1.9, y: 0, standX: 1.2, standZ: 1.05, w: 1.3, h: 1.0, d: 1.3 },
+      { id: "patron", label: "A tired patron", x: -3.35, z: 2.05, y: 0, standX: -2.6, standZ: 3.0, w: 0.9, h: 1.9, d: 0.8 },
+      { id: "door", label: "Out to Hearthmoor", x: 3.4, z: -3.85, y: 0, standX: 3.4, standZ: -3.1, w: 1.2, h: 2.4, d: 0.4 },
+    ];
+    hs.forEach((s) => this.spot(s));
+    return {
+      bounds: { x0: -4.6, z0: -3.2, x1: 4.6, z1: 3.7 },
+      blockers: [
+        { x0: -3.6, z0: -4, x1: -1.2, z1: -2.85 }, { x0: 0.3, z0: -2.8, x1: 3.2, z1: -1.8 }, { x0: 0.6, z0: -4, x1: 2.9, z1: -2.8 },
+        { x0: -3.3, z0: 0.7, x1: -1.9, z1: 2.1 }, { x0: 0.5, z0: 1.2, x1: 1.9, z1: 2.6 }, { x0: 3.2, z0: -0.2, x1: 4.8, z1: 1.6 },
+        { x0: -4.6, z0: -1.1, x1: -3.5, z1: -0.1 }, { x0: -4.8, z0: 3.0, x1: -4.0, z1: 3.9 }, { x0: 4.0, z0: 3.0, x1: 4.8, z1: 3.9 },
+        { x0: 3.6, z0: -1.6, x1: 4.8, z1: -0.6 }, { x0: -4.8, z0: 0.4, x1: -4.1, z1: 2.4 }, { x0: -3.8, z0: 1.7, x1: -2.9, z1: 2.5 }, { x0: 1.6, z0: 2.2, x1: 2.5, z1: 2.9 },
+      ],
+      hotspots: hs,
+      spawn: [-0.4, 2.4],
+      view: { x0: -5.2, z0: -4.2, x1: 5.2, z1: 4.2 },
+      fill: 0xf4ecd8,
+    };
+  }
+
+  private buildSquare(): SpaceDef {
+    const W = 14, D = 12;
+    this.place(P.groundPatch(W, D), 0, 0, 0);
+    this.place(P.tavernFront(), 0, 0.0625, -4.9);
+    this.place(P.cottage(2.6, 1.8), -4.9, 0.0625, -4.6);
+    this.place(P.cottage(2.2, 1.8, 0xf6efe0, 0x8e6fb0), 4.9, 0.0625, -4.5);
+    this.place(P.well(), 0, 0.0625, 0.6);
+    this.place(P.portalGate(), 4.6, 0.0625, 1.6, -Math.PI / 2);
+    this.place(P.noticeBoard(), -4.4, 0.0625, 1.2, Math.PI / 2);
+    for (const [x, z] of [[-6.2, -1.8], [6.3, -1.5], [-6.0, 4.6], [6.1, 4.8], [-2.8, 5.2]]) this.place(P.tree(), x, 0.0625, z);
+    for (const [x, z] of [[-1.6, -3.4], [1.6, -3.4], [-2.6, 3.4], [2.6, 3.4]]) this.place(P.lampPost(), x, 0.0625, z);
+    this.place(P.fence(4), 1.2, 0.0625, 5.6);
+    this.place(P.flowerBed(1.6, 0.8), -2.2, 0.0625, -3.0);
+    this.place(P.flowerBed(1.6, 0.8), 2.2, 0.0625, -3.0);
+    this.place(P.flowerBed(1.2, 1.2), -5.4, 0.0625, 2.9);
+    for (const [x, z] of [[-6.1, 0.6], [6.2, 3.2], [3.8, 5.0], [-1.0, 5.3], [5.4, -2.9]]) this.place(P.bush(), x, 0.0625, z);
+    this.place(P.cart(), -2.9, 0.0625, 3.6, 0.4);
+    this.place(P.bunting(5.2), 0, 0.0625, -3.5);
+    this.place(P.bench(1.6), 2.6, 0.0625, -0.6, Math.PI / 2);
+    this.place(P.fence(3), -4.8, 0.0625, 5.6);
+    this.lights(0xfff3dc, 0xdff0ff, 0x9cc46a);
+    this.wander(villagerSheet({ top: "#b0322a", topS: "#8a2328", hair: "#7a4b2e", hat: "#e3c27a" }), -1.5, 2.6);
+    this.wander(villagerSheet({ top: "#7d9c6c", topS: "#5f7d52", hair: "#2b2320" }), 2.0, 3.6);
+    this.wander(villagerSheet({ top: "#8e6fb0", topS: "#6f5590", hair: "#e6e2d6", apron: "#f1e6cf" }), -3.0, -1.4);
+    this.fireflyFx(-6.5, 6.5, -3, 5.5);
+    this.portalFx(4.6, 1.6);
+    const hs: Hotspot[] = [
+      { id: "tavern", label: "The Sleeping Dragon", x: 0, z: -4.5, y: 0, standX: 0, standZ: -3.3, w: 1.4, h: 1.9, d: 0.6 },
+      { id: "gate", label: "The Realm Gate", x: 4.6, z: 1.6, y: 0, standX: 3.5, standZ: 1.6, w: 0.6, h: 3.0, d: 2.3, marker: true },
+      { id: "posters", label: "Wanted posters", x: -4.4, z: 1.2, y: 0.6, standX: -3.4, standZ: 1.2, w: 0.6, h: 1.4, d: 1.7 },
+      { id: "well", label: "Mirror well", x: 0, z: 0.6, y: 0, standX: 0, standZ: 1.8, w: 1.3, h: 1.6, d: 1.3 },
+    ];
+    hs.forEach((s) => this.spot(s));
+    return {
+      bounds: { x0: -6.4, z0: -3.6, x1: 6.4, z1: 5.3 },
+      blockers: [
+        { x0: -0.75, z0: -0.15, x1: 0.75, z1: 1.35 }, { x0: 4.2, z0: 0.4, x1: 5.0, z1: 2.8 }, { x0: -4.8, z0: 0.3, x1: -4.0, z1: 2.1 },
+        { x0: -6.6, z0: -3.6, x1: -3.2, z1: -3.2 }, { x0: 3.4, z0: -3.6, x1: 6.6, z1: -3.2 },
+        { x0: -6.6, z0: -2.3, x1: -5.8, z1: -1.3 }, { x0: 5.9, z0: -2.0, x1: 6.7, z1: -1.0 }, { x0: -3.2, z0: 4.8, x1: -2.4, z1: 5.6 },
+        { x0: -3.1, z0: -3.5, x1: -1.3, z1: -2.5 }, { x0: 1.3, z0: -3.5, x1: 3.1, z1: -2.5 }, { x0: -6.1, z0: 2.2, x1: -4.7, z1: 3.6 },
+        { x0: -3.9, z0: 2.9, x1: -1.9, z1: 4.3 }, { x0: 2.3, z0: -1.5, x1: 2.9, z1: 0.3 },
+      ],
+      hotspots: hs,
+      spawn: [0, -2.6],
+      view: { x0: -7, z0: -6, x1: 7, z1: 6 },
+      fill: 0xdcebd0,
+    };
+  }
+
+  // ---------- input ----------
+
+  private pick(e: PointerEvent) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const v = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.ray.setFromCamera(v, this.camera);
+    return this.ray;
+  }
+
+  private onMove = (e: PointerEvent) => {
+    if (this.paused) return;
+    const ray = this.pick(e);
+    const hit = ray.intersectObjects(this.hits.map((h) => h.mesh), false)[0];
+    const spot = hit ? this.hits.find((h) => h.mesh === hit.object)!.spot : null;
+    if (spot !== this.hovered) {
+      this.hovered = spot;
+      this.renderer.domElement.style.cursor = spot ? "pointer" : "default";
+    }
+    if (spot) {
+      const p = this.toScreen(spot.x, spot.y + spot.h + 0.2, spot.z);
+      this.ev.onHover(spot.label, p.x, p.y);
+    } else this.ev.onHover(null, 0, 0);
+  };
+
+  private onDown = (e: PointerEvent) => {
+    if (this.paused) return;
+    const ray = this.pick(e);
+    const hit = ray.intersectObjects(this.hits.map((h) => h.mesh), false)[0];
+    if (hit) {
+      const spot = this.hits.find((h) => h.mesh === hit.object)!.spot;
+      this.walkTo(spot.standX, spot.standZ, spot.id);
+      return;
+    }
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.07);
+    const p = new THREE.Vector3();
+    if (ray.ray.intersectPlane(plane, p)) this.walkTo(p.x, p.z, null);
+  };
+
+  /** Walk to a point (A* on a 0.25-unit grid around blockers); `then` fires an interaction on arrival. */
+  walkTo(x: number, z: number, then: string | null) {
+    const b = this.def.bounds;
+    const S = 0.25;
+    const cols = Math.ceil((b.x1 - b.x0) / S), rows = Math.ceil((b.z1 - b.z0) / S);
+    const free = (c: number, r: number) => {
+      if (c < 0 || r < 0 || c >= cols || r >= rows) return false;
+      const px = b.x0 + (c + 0.5) * S, pz = b.z0 + (r + 0.5) * S;
+      return !this.def.blockers.some((k) => px > k.x0 - 0.2 && px < k.x1 + 0.2 && pz > k.z0 - 0.2 && pz < k.z1 + 0.2);
+    };
+    const cell = (px: number, pz: number): [number, number] => [Math.max(0, Math.min(cols - 1, Math.floor((px - b.x0) / S))), Math.max(0, Math.min(rows - 1, Math.floor((pz - b.z0) / S)))];
+    const nearestFree = ([c, r]: [number, number]): [number, number] => {
+      if (free(c, r)) return [c, r];
+      for (let rad = 1; rad < 12; rad++) for (let dc = -rad; dc <= rad; dc++) for (let dr = -rad; dr <= rad; dr++) if (free(c + dc, r + dr)) return [c + dc, r + dr];
+      return [c, r];
+    };
+    const hp = this.hero.mesh.position;
+    const start = nearestFree(cell(hp.x, hp.z)), goal = nearestFree(cell(x, z));
+    const key = (c: number, r: number) => r * cols + c;
+    const open = new Map<number, [number, number, number]>(); // key -> c, r, f
+    const g = new Map<number, number>([[key(...start), 0]]);
+    const came = new Map<number, number>();
+    const hfn = (c: number, r: number) => Math.hypot(c - goal[0], r - goal[1]);
+    open.set(key(...start), [start[0], start[1], hfn(...start)]);
+    let found = false;
+    let guard = 0;
+    while (open.size && guard++ < 8000) {
+      let bestK = -1, best: [number, number, number] | null = null;
+      for (const [k, v] of open) if (!best || v[2] < best[2]) { best = v; bestK = k; }
+      open.delete(bestK);
+      const [c, r] = best!;
+      if (c === goal[0] && r === goal[1]) { found = true; break; }
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const nc = c + dc, nr = r + dr;
+        if (!free(nc, nr) || (dc && dr && (!free(c + dc, r) || !free(c, r + dr)))) continue;
+        const ng = g.get(bestK)! + Math.hypot(dc, dr);
+        const nk = key(nc, nr);
+        if (ng < (g.get(nk) ?? Infinity)) { g.set(nk, ng); came.set(nk, bestK); open.set(nk, [nc, nr, ng + hfn(nc, nr)]); }
+      }
+    }
+    const pts: [number, number][] = [];
+    if (found) {
+      let k = key(...goal);
+      while (k !== key(...start)) { const c = k % cols, r = Math.floor(k / cols); pts.unshift([b.x0 + (c + 0.5) * S, b.z0 + (r + 0.5) * S]); k = came.get(k)!; }
+    }
+    // smooth: keep only turning points
+    this.path = pts.filter((p, i) => i === pts.length - 1 || i % 2 === 1);
+    if (found && then) this.path.push([x, z].map((v, i) => (i ? Math.max(b.z0, Math.min(b.z1, v)) : Math.max(b.x0, Math.min(b.x1, v)))) as [number, number]);
+    this.pending = then;
+    if (!this.path.length && then) { this.pending = null; this.ev.onInteract(then); }
+  }
+
+  // ---------- loop ----------
+
+  private toScreen(x: number, y: number, z: number) {
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: ((v.x + 1) / 2) * r.width, y: ((1 - v.y) / 2) * r.height };
+  }
+
+  private loop = () => {
+    this.raf = requestAnimationFrame(this.loop);
+    const dt = Math.min(0.05, this.clock.getDelta());
+    const t = this.clock.elapsedTime;
+    this.stepHero(dt, t);
+    for (const n of this.npcs) {
+      n.t += dt * n.rate;
+      n.a.pose = n.poses[Math.floor(n.t) % n.poses.length];
+      n.a.frame();
+    }
+    for (const m of this.markers) { m.position.y = m.userData.base + Math.sin(t * 3) * 0.08; m.rotation.y = t * 2; }
+    for (const ps of this.parts) this.stepParticles(ps, dt, t);
+    for (const w of this.wanderers) this.stepWanderer(w, dt, t);
+    if (this.fireLight) this.fireLight.intensity = 5.5 + Math.sin(t * 9) * 0.6 + Math.sin(t * 23) * 0.4;
+    // billboards face the camera around Y
+    for (const a of this.actors) a.mesh.rotation.y = YAW;
+    if (this.follow) this.aim();
+    this.composer.render();
+  };
+
+  private stepHero(dt: number, t: number) {
+    const p = this.hero.mesh.position;
+    const next = this.path[0];
+    if (!next) {
+      this.hero.pose = 0;
+      this.hero.frame();
+      this.heroShadow.position.set(p.x, 0.075, p.z);
+      return;
+    }
+    const dx = next[0] - p.x, dz = next[1] - p.z;
+    const dist = Math.hypot(dx, dz);
+    const step = SPEED * dt;
+    if (dist <= step) {
+      p.x = next[0]; p.z = next[1];
+      this.path.shift();
+      if (!this.path.length && this.pending) { const id = this.pending; this.pending = null; this.ev.onInteract(id); }
+    } else { p.x += (dx / dist) * step; p.z += (dz / dist) * step; }
+    // facing, in camera space: right = (cos YAW, 0, -sin YAW), toward camera = (sin YAW, 0, cos YAW)
+    const sr = dx * Math.cos(YAW) - dz * Math.sin(YAW);
+    const sf = dx * Math.sin(YAW) + dz * Math.cos(YAW);
+    if (Math.abs(sf) > Math.abs(sr)) { this.hero.dir = sf > 0 ? "down" : "up"; this.hero.flip = false; }
+    else { this.hero.dir = "side"; this.hero.flip = sr < 0; }
+    this.hero.pose = 1 + (Math.floor(t * 8) % 2);
+    this.hero.frame();
+    this.heroShadow.position.set(p.x, 0.075, p.z);
+  }
+
+  private resize = () => {
+    const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
+    this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.setSize(w, h);
+    const off = new THREE.Vector3(Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH));
+    const v = this.def.view;
+    const cx = (v.x0 + v.x1) / 2, cz = (v.z0 + v.z1) / 2;
+    const target = new THREE.Vector3(cx, 0.9, cz);
+    this.camera.position.copy(target).addScaledVector(off, 30);
+    this.camera.lookAt(target);
+    this.camera.updateMatrixWorld();
+    // fit the view box corners (floor and wall tops) in screen space
+    const inv = this.camera.matrixWorldInverse;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const x of [v.x0, v.x1]) for (const z of [v.z0, v.z1]) for (const y of [0, 3.6]) {
+      const q = new THREE.Vector3(x, y, z).applyMatrix4(inv);
+      minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
+    }
+    const bw = maxX - minX, bh = maxY - minY;
+    const aspect = w / h;
+    let hw = bw / 2, hh = bh / 2;
+    if (hw / hh > aspect) hh = hw / aspect; else hw = hh * aspect;
+    const m = 1.02;
+    const ccx = (minX + maxX) / 2, ccy = (minY + maxY) / 2;
+    // Narrow screens: zoom in and let the camera follow the hero instead of shrinking the whole room.
+    this.follow = aspect < 0.9;
+    if (this.follow) {
+      this.half = { hw: (bw / 2) / 1.75, hh: (bw / 2) / 1.75 / aspect };
+      const hp = this.hero?.mesh.position;
+      if (hp) this.camAt.set(hp.x, 0.9, hp.z);
+      this.aim(true);
+      return;
+    }
+    this.camera.left = ccx - hw * m; this.camera.right = ccx + hw * m;
+    this.camera.top = ccy + hh * m; this.camera.bottom = ccy - hh * m;
+    this.camera.updateProjectionMatrix();
+  };
+
+  // ---------- life: particles and wandering villagers ----------
+
+  private particles(n: number, color: number, size: number, spawn: Particles["spawn"], drift: Particles["drift"], opacity = 0.9) {
+    const pos = new Float32Array(n * 3);
+    const vel = new Float32Array(n * 3);
+    const life = new Float32Array(n);
+    for (let i = 0; i < n; i++) { spawn(i, pos); life[i] = Math.random(); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ color, size, sizeAttenuation: false, transparent: true, opacity, depthWrite: false });
+    const pts = new THREE.Points(geo, mat);
+    pts.renderOrder = 3;
+    this.root.add(pts);
+    this.parts.push({ pts, vel, life, spawn, drift });
+  }
+
+  private stepParticles(ps: Particles, dt: number, t: number) {
+    const pos = ps.pts.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const arr = pos.array as Float32Array;
+    for (let i = 0; i < ps.life.length; i++) {
+      ps.life[i] -= dt * 0.35;
+      if (ps.life[i] <= 0) { ps.spawn(i, arr); ps.life[i] = 1; }
+      ps.drift(i, arr, ps.vel, dt, t);
+    }
+    pos.needsUpdate = true;
+  }
+
+  private emberFx(x: number, y: number, z: number) {
+    this.particles(26, 0xffb347, 3, (i, p) => { p[i * 3] = x + (Math.random() - 0.5) * 0.9; p[i * 3 + 1] = y; p[i * 3 + 2] = z + Math.random() * 0.3; },
+      (i, p, _v, dt, t) => { p[i * 3 + 1] += dt * 0.55; p[i * 3] += Math.sin(t * 3 + i) * dt * 0.15; if (p[i * 3 + 1] > 2.6) p[i * 3 + 1] = 99; });
+  }
+
+  private dustFx(x0: number, x1: number, z0: number, z1: number) {
+    this.particles(60, 0xfff4d6, 2, (i, p) => { p[i * 3] = x0 + Math.random() * (x1 - x0); p[i * 3 + 1] = 0.4 + Math.random() * 2.8; p[i * 3 + 2] = z0 + Math.random() * (z1 - z0); },
+      (i, p, _v, dt, t) => { p[i * 3] += Math.sin(t * 0.4 + i) * dt * 0.06; p[i * 3 + 1] += Math.cos(t * 0.3 + i * 1.7) * dt * 0.04; }, 0.7);
+  }
+
+  private fireflyFx(x0: number, x1: number, z0: number, z1: number) {
+    this.particles(30, 0xfff19a, 3, (i, p) => { p[i * 3] = x0 + Math.random() * (x1 - x0); p[i * 3 + 1] = 0.3 + Math.random() * 1.6; p[i * 3 + 2] = z0 + Math.random() * (z1 - z0); },
+      (i, p, _v, dt, t) => { p[i * 3] += Math.sin(t * 0.9 + i * 2.1) * dt * 0.25; p[i * 3 + 1] += Math.sin(t * 1.3 + i) * dt * 0.12; p[i * 3 + 2] += Math.cos(t * 0.7 + i) * dt * 0.25; });
+  }
+
+  private portalFx(x: number, z: number) {
+    this.particles(40, 0xc9a2ff, 3, (i, p) => { const a = Math.random() * 6.28; p[i * 3] = x - 0.1; p[i * 3 + 1] = 0.3 + Math.random() * 2.4; p[i * 3 + 2] = z + Math.cos(a) * 0.8; },
+      (i, p, _v, dt, t) => { p[i * 3] -= dt * 0.25; p[i * 3 + 1] += Math.sin(t * 2 + i) * dt * 0.2; });
+  }
+
+  private wander(canvas: HTMLCanvasElement, x: number, z: number) {
+    const a = this.addActor(canvas);
+    a.mesh.position.set(x, 0.07, z);
+    this.wanderers.push({ a, target: null, wait: Math.random() * 3 });
+  }
+
+  private stepWanderer(w: Wanderer, dt: number, t: number) {
+    const p = w.a.mesh.position;
+    if (!w.target) {
+      w.wait -= dt;
+      w.a.pose = 0; w.a.frame();
+      if (w.wait > 0) return;
+      const b = this.def.bounds;
+      for (let k = 0; k < 10; k++) {
+        const tx = Math.max(b.x0, Math.min(b.x1, p.x + (Math.random() - 0.5) * 4)), tz = Math.max(b.z0, Math.min(b.z1, p.z + (Math.random() - 0.5) * 4));
+        const blocked = (px: number, pz: number) => this.def.blockers.some((q) => px > q.x0 - 0.3 && px < q.x1 + 0.3 && pz > q.z0 - 0.3 && pz < q.z1 + 0.3);
+        let clear = !blocked(tx, tz);
+        for (let s = 1; s < 10 && clear; s++) clear = !blocked(p.x + ((tx - p.x) * s) / 10, p.z + ((tz - p.z) * s) / 10);
+        if (clear) { w.target = [tx, tz]; break; }
+      }
+      w.wait = 2 + Math.random() * 4;
+      return;
+    }
+    const dx = w.target[0] - p.x, dz = w.target[1] - p.z, d = Math.hypot(dx, dz), st = 1.1 * dt;
+    if (d < st) { p.x = w.target[0]; p.z = w.target[1]; w.target = null; return; }
+    p.x += (dx / d) * st; p.z += (dz / d) * st;
+    const sr = dx * Math.cos(YAW) - dz * Math.sin(YAW), sf = dx * Math.sin(YAW) + dz * Math.cos(YAW);
+    if (Math.abs(sf) > Math.abs(sr)) { w.a.dir = sf > 0 ? "down" : "up"; w.a.flip = false; } else { w.a.dir = "side"; w.a.flip = sr < 0; }
+    w.a.pose = 1 + (Math.floor(t * 6) % 2);
+    w.a.frame();
+  }
+
+  /** Follow mode: keep the hero near the middle of the screen. */
+  private aim(snap = false) {
+    const hp = this.hero.mesh.position;
+    const want = new THREE.Vector3(hp.x, 0.9, hp.z);
+    if (snap) this.camAt.copy(want); else this.camAt.lerp(want, 0.08);
+    const off = new THREE.Vector3(Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH));
+    this.camera.position.copy(this.camAt).addScaledVector(off, 30);
+    this.camera.lookAt(this.camAt);
+    this.camera.left = -this.half.hw; this.camera.right = this.half.hw;
+    this.camera.top = this.half.hh; this.camera.bottom = -this.half.hh;
+    this.camera.updateProjectionMatrix();
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.raf);
+    window.removeEventListener("resize", this.resize);
+    this.clear();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}
