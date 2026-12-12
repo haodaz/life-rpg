@@ -5,7 +5,10 @@
 You text your to-dos. They become monsters. The line does real work behind the game:
 it **splits big tasks into first steps** and **texts you at the time you chose**. Doing the task wins the fight.
 
-## Main menu (old-school, reply a number)
+## Main menu: the tavern (old text-adventure style, reply a number)
+
+A room, what is here, and the obvious exits, like the MUDs and SMS games of the 90s, in a light parchment look.
+Text `name Aria` to name your hero. Real wins raise D&D attributes: CHA (calls, messages, family), DEX (chores), STR (taxes, deadlines, moves), INT (study, code, bills), WIS (steps cut), CON (streak, workouts, sleep).
 
 ```
 ━━ LIFE RPG ━━

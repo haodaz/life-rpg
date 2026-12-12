@@ -1,15 +1,18 @@
-// Renders a retro RPG battle card (PNG) for a reply: the monsters with HP pips, the hero with an XP bar.
+// Renders a retro RPG card (PNG) for a reply, on light parchment: battle scenes, the tavern menu, the character sheet.
 import { ImageResponse } from "next/og";
 import type { Card, CardMonster } from "./engine";
 
 const W = 900;
 const H = 600;
-const INK = "#ffffff";
-const WIN = "#1b2a8a";
-const WIN2 = "#0f1a5c";
-const GOLD = "#ffd84a";
-const RED = "#ff4d5e";
-const DIM = "#7f88c9";
+const PAGE = "#efe4cc"; // parchment
+const WIN = "#fffaf0"; // window fill
+const WIN2 = "#f8efdc";
+const LINE = "#3b2f2a"; // window border, ink brown
+const INK = "#2b2320";
+const GOLD = "#a8730c";
+const RED = "#c0392b";
+const DIM = "#9c8f7a";
+const GLOW = "radial-gradient(circle, #ffffff 0%, #f6e7c4 55%, rgba(246,231,196,0) 72%)";
 
 let fontP: Promise<ArrayBuffer> | null = null;
 function pixelFont(): Promise<ArrayBuffer> {
@@ -27,6 +30,10 @@ function pixelFont(): Promise<ArrayBuffer> {
 
 const ascii = (s: string, fallback: string) => (/^[\x20-\x7e]+$/.test(s) ? s : fallback);
 
+const win = (extra: Record<string, unknown> = {}) => ({
+  display: "flex", background: WIN, border: `6px solid ${LINE}`, borderRadius: 10, boxShadow: `6px 6px 0 rgba(59,47,42,0.2)`, ...extra,
+});
+
 function Pips({ n, max, color, size = 16 }: { n: number; max: number; color: string; size?: number }) {
   return (
     <div style={{ display: "flex", gap: 4 }}>
@@ -37,11 +44,20 @@ function Pips({ n, max, color, size = 16 }: { n: number; max: number; color: str
   );
 }
 
+function Frame({ title, color = INK, children }: { title: string; color?: string; children: React.ReactNode }) {
+  return (
+    <div style={{ width: W, height: H, display: "flex", flexDirection: "column", background: PAGE, padding: 18, fontFamily: "Pixel", color: INK }}>
+      <div style={win({ justifyContent: "center", background: WIN2, padding: "16px 0", fontSize: 28, color, letterSpacing: 2 })}>{title}</div>
+      {children}
+    </div>
+  );
+}
+
 function Monster({ m, wide }: { m: CardMonster; wide: boolean }) {
   const name = ascii(m.name, "Shade").toUpperCase();
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: wide ? 380 : 190, opacity: m.dead ? 0.45 : 1 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: wide ? 210 : 140, height: wide ? 210 : 140, borderRadius: 999, background: "radial-gradient(circle, #c9d2ff 0%, #6f7fe0 55%, rgba(27,42,138,0) 72%)" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: wide ? 210 : 140, height: wide ? 210 : 140, borderRadius: 999, background: GLOW }}>
         <div style={{ display: "flex", fontSize: wide ? 130 : 84, lineHeight: 1, filter: m.dead ? "grayscale(1)" : "none" }}>{m.emoji}</div>
       </div>
       <div style={{ display: "flex", fontSize: wide ? 18 : 12, marginTop: 14, textAlign: "center", lineHeight: 1.5, justifyContent: "center" }}>{name}</div>
@@ -58,78 +74,112 @@ function Monster({ m, wide }: { m: CardMonster; wide: boolean }) {
   );
 }
 
-const MENU_ICONS = ["⚔️", "🧍", "🏪", "🎒", "🪤", "📖", "🌐"];
+const heroName = (card: Card) => ascii(card.hero.name ?? "", "HERO").toUpperCase() || "HERO";
 
-/** The main menu: hero portrait on the left, a command window with a blinking-style cursor on the right. */
-function MenuView({ card }: { card: Card }) {
+function HeroBar({ card }: { card: Card }) {
   const h = card.hero;
   return (
-    <div style={{ width: W, height: H, display: "flex", flexDirection: "column", background: "#000", padding: 18, fontFamily: "Pixel", color: INK }}>
-      <div style={{ display: "flex", justifyContent: "center", background: WIN2, border: `6px solid ${INK}`, borderRadius: 10, padding: "16px 0", fontSize: 30, color: GOLD, letterSpacing: 4 }}>
-        LIFE RPG
+    <div style={win({ alignItems: "center", justifyContent: "space-between", marginTop: 12, padding: "18px 22px" })}>
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        <div style={{ display: "flex", fontSize: 18 }}>{`${heroName(card)}  LV ${h.level}  ${h.title.toUpperCase()}`}</div>
+        <div style={{ display: "flex", alignItems: "center", marginTop: 12, gap: 12 }}>
+          <div style={{ display: "flex", fontSize: 14, color: GOLD }}>XP</div>
+          <Pips n={Math.round((h.into / h.need) * 12)} max={12} color={GOLD} size={14} />
+          <div style={{ display: "flex", fontSize: 12, color: DIM }}>{`${h.into}/${h.need}`}</div>
+        </div>
       </div>
-      <div style={{ display: "flex", flex: 1, marginTop: 12, gap: 12 }}>
-        {/* hero window */}
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", width: 300, background: `linear-gradient(180deg, ${WIN2} 0%, ${WIN} 100%)`, border: `6px solid ${INK}`, borderRadius: 10, padding: 16 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 170, height: 170, borderRadius: 999, background: "radial-gradient(circle, #c9d2ff 0%, #6f7fe0 55%, rgba(27,42,138,0) 72%)" }}>
-            <div style={{ display: "flex", fontSize: 104, lineHeight: 1 }}>🦸</div>
-          </div>
-          <div style={{ display: "flex", fontSize: 18, marginTop: 14 }}>{`HERO LV ${h.level}`}</div>
-          <div style={{ display: "flex", fontSize: 13, marginTop: 10, color: DIM }}>{h.title.toUpperCase()}</div>
-          <div style={{ display: "flex", alignItems: "center", marginTop: 14, gap: 8 }}>
-            <div style={{ display: "flex", fontSize: 12, color: GOLD }}>XP</div>
-            <Pips n={Math.round((h.into / h.need) * 8)} max={8} color={GOLD} size={11} />
-          </div>
-          <div style={{ display: "flex", fontSize: 16, marginTop: 14, color: GOLD }}>{`${h.gold ?? 0} G`}</div>
-        </div>
-        {/* command window */}
-        <div style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "center", background: WIN, border: `6px solid ${INK}`, borderRadius: 10, padding: "10px 26px", gap: 4 }}>
-          {card.lines.slice(0, 7).map((l, i) => (
-            <div key={i} style={{ display: "flex", alignItems: "center", height: 46 }}>
-              <div style={{ display: "flex", width: 30, fontSize: 18, color: GOLD }}>{i === 0 ? "▶" : ""}</div>
-              <div style={{ display: "flex", width: 34, fontSize: 18, color: i === 0 ? GOLD : DIM }}>{`${i + 1}`}</div>
-              <div style={{ display: "flex", width: 44, fontSize: 26, lineHeight: 1 }}>{MENU_ICONS[i] ?? ""}</div>
-              <div style={{ display: "flex", fontSize: 17, color: i === 0 ? GOLD : INK }}>{ascii(l, "")}</div>
-            </div>
-          ))}
-        </div>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", fontSize: 14, gap: 10 }}>
+        <div style={{ display: "flex" }}>{`SLAIN ${h.slain}`}</div>
+        <div style={{ display: "flex", color: h.streak ? GOLD : DIM }}>{`STREAK ${h.streak}`}</div>
       </div>
     </div>
   );
 }
 
-export function CardView({ card }: { card: Card }) {
-  if (card.kind === "menu") return <MenuView card={card} />;
-  const ms = card.monsters.slice(0, 4);
-  const wide = ms.length === 1;
+function Portrait({ card, size = 170 }: { card: Card; size?: number }) {
   const h = card.hero;
-  const bannerColor = card.kind === "victory" ? GOLD : card.kind === "reminder" ? RED : INK;
   return (
-    <div style={{ width: W, height: H, display: "flex", flexDirection: "column", background: "#000", padding: 18, fontFamily: "Pixel", color: INK }}>
-      {/* banner window */}
-      <div style={{ display: "flex", justifyContent: "center", background: WIN2, border: `6px solid ${INK}`, borderRadius: 10, padding: "16px 0", fontSize: 30, color: bannerColor, letterSpacing: 2 }}>
-        {ascii(card.banner, "LIFE RPG")}
+    <div style={win({ flexDirection: "column", alignItems: "center", justifyContent: "center", width: 300, background: WIN2, padding: 16 })}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: size, height: size, borderRadius: 999, background: GLOW }}>
+        <div style={{ display: "flex", fontSize: Math.round(size * 0.6), lineHeight: 1 }}>🧝</div>
       </div>
-      {/* battle field */}
-      <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "space-around", background: `linear-gradient(180deg, ${WIN2} 0%, ${WIN} 100%)`, border: `6px solid ${INK}`, borderRadius: 10, marginTop: 12, padding: "10px 16px" }}>
-        {ms.length ? ms.map((m, i) => <Monster key={i} m={m} wide={wide} />) : <div style={{ display: "flex", fontSize: 20, color: DIM }}>THE REALM IS QUIET</div>}
+      <div style={{ display: "flex", fontSize: 16, marginTop: 14 }}>{heroName(card)}</div>
+      <div style={{ display: "flex", fontSize: 13, marginTop: 10, color: DIM }}>{`LV ${h.level} ${h.title.toUpperCase()}`}</div>
+      <div style={{ display: "flex", alignItems: "center", marginTop: 14, gap: 8 }}>
+        <div style={{ display: "flex", fontSize: 12, color: GOLD }}>XP</div>
+        <Pips n={Math.round((h.into / h.need) * 8)} max={8} color={GOLD} size={11} />
       </div>
-      {/* hero window */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: WIN, border: `6px solid ${INK}`, borderRadius: 10, marginTop: 12, padding: "18px 22px" }}>
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ display: "flex", fontSize: 18 }}>{`HERO  LV ${h.level}  ${h.title.toUpperCase()}`}</div>
-          <div style={{ display: "flex", alignItems: "center", marginTop: 12, gap: 12 }}>
-            <div style={{ display: "flex", fontSize: 14, color: GOLD }}>XP</div>
-            <Pips n={Math.round((h.into / h.need) * 12)} max={12} color={GOLD} size={14} />
-            <div style={{ display: "flex", fontSize: 12, color: DIM }}>{`${h.into}/${h.need}`}</div>
+      <div style={{ display: "flex", fontSize: 16, marginTop: 14, color: GOLD }}>{`${h.gold ?? 0} G`}</div>
+    </div>
+  );
+}
+
+const MENU_ICONS = ["⚔️", "📜", "🧙", "🎒", "🪤", "📖", "🌐"];
+
+/** The tavern menu: hero portrait on the left, a command window with a cursor on the right. */
+function MenuView({ card }: { card: Card }) {
+  return (
+    <Frame title={ascii(card.banner, "LIFE RPG")} color={GOLD}>
+      <div style={{ display: "flex", flex: 1, marginTop: 12, gap: 12 }}>
+        <Portrait card={card} />
+        <div style={win({ flexDirection: "column", flex: 1, justifyContent: "center", padding: "10px 26px", gap: 4 })}>
+          {card.lines.slice(0, 7).map((l, i) => (
+            <div key={i} style={{ display: "flex", alignItems: "center", height: 46 }}>
+              <div style={{ display: "flex", width: 30, fontSize: 18, color: RED }}>{i === 0 ? "▶" : ""}</div>
+              <div style={{ display: "flex", width: 34, fontSize: 18, color: i === 0 ? RED : DIM }}>{`${i + 1}`}</div>
+              <div style={{ display: "flex", width: 44, fontSize: 26, lineHeight: 1 }}>{MENU_ICONS[i] ?? ""}</div>
+              <div style={{ display: "flex", fontSize: 17, color: i === 0 ? RED : INK }}>{ascii(l, "")}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
+const STAT_ROWS: [string, string][] = [["str", "STR"], ["dex", "DEX"], ["con", "CON"], ["int", "INT"], ["wis", "WIS"], ["cha", "CHA"]];
+
+/** The character sheet: portrait plus six attributes grown from real wins. */
+function SheetView({ card }: { card: Card }) {
+  const st = (card.hero.stats ?? {}) as Record<string, number>;
+  return (
+    <Frame title="CHARACTER SHEET">
+      <div style={{ display: "flex", flex: 1, marginTop: 12, gap: 12 }}>
+        <Portrait card={card} size={150} />
+        <div style={win({ flexDirection: "column", flex: 1, justifyContent: "center", padding: "10px 30px", gap: 6 })}>
+          {STAT_ROWS.map(([k, label]) => {
+            const v = st[k] ?? 8;
+            return (
+              <div key={k} style={{ display: "flex", alignItems: "center", height: 48 }}>
+                <div style={{ display: "flex", width: 90, fontSize: 20, color: GOLD }}>{label}</div>
+                <div style={{ display: "flex", width: 60, fontSize: 20 }}>{String(v)}</div>
+                <Pips n={Math.max(0, v - 8)} max={12} color={RED} size={12} />
+              </div>
+            );
+          })}
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginTop: 10, color: DIM }}>
+            <div style={{ display: "flex" }}>{`SLAIN ${card.hero.slain}`}</div>
+            <div style={{ display: "flex" }}>{`STREAK ${card.hero.streak}`}</div>
           </div>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", fontSize: 14, gap: 10 }}>
-          <div style={{ display: "flex" }}>{`SLAIN ${h.slain}`}</div>
-          <div style={{ display: "flex", color: h.streak ? GOLD : DIM }}>{`STREAK ${h.streak}`}</div>
-        </div>
       </div>
-    </div>
+    </Frame>
+  );
+}
+
+export function CardView({ card }: { card: Card }) {
+  if (card.kind === "menu") return <MenuView card={card} />;
+  if (card.kind === "hero") return <SheetView card={card} />;
+  const ms = card.monsters.slice(0, 4);
+  const wide = ms.length === 1;
+  const bannerColor = card.kind === "victory" ? GOLD : card.kind === "reminder" ? RED : INK;
+  return (
+    <Frame title={ascii(card.banner, "LIFE RPG")} color={bannerColor}>
+      <div style={win({ flex: 1, alignItems: "center", justifyContent: "space-around", background: `linear-gradient(180deg, ${WIN} 0%, ${WIN2} 100%)`, marginTop: 12, padding: "10px 16px" })}>
+        {ms.length ? ms.map((m, i) => <Monster key={i} m={m} wide={wide} />) : <div style={{ display: "flex", fontSize: 20, color: DIM }}>THE REALM IS QUIET</div>}
+      </div>
+      <HeroBar card={card} />
+    </Frame>
   );
 }
 

@@ -44,7 +44,13 @@ export async function takeTurn(opts: { playerKey: string; text: string; mirror: 
     await store.set(ROSTER, roster);
   }
   const ms = Date.now() - t0;
-  if (opts.mirror) await mirror(opts.mirror, opts.playerKey, opts.text, outcome.replies, ms, outcome.intent, now);
+  if (opts.mirror) {
+    // Hero names can be real names: keep them off the public mirror.
+    const name = outcome.player.name;
+    const hide = (s: string) => (name ? s.split(name).join("▢") : s);
+    const shown = outcome.replies.map((r) => ({ ...r, text: hide(r.text) }));
+    await mirror(opts.mirror, opts.playerKey, outcome.intent === "name" ? "name ▢" : hide(opts.text), shown, ms, outcome.intent, now);
+  }
   return { ...outcome, ms, isNewPlayer: !prev, firstToday: !prev || prev.day !== outcome.player.day, model: !!got };
 }
 
@@ -103,7 +109,7 @@ export async function pingMerryShipmas(hashedPersonId: string): Promise<void> {
   try {
     await fetch("https://app.merryshipmas.com/api/v1/public/users", {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      headers: { "X-MS-Ingest-Key": key, "Content-Type": "application/json" },
       body: JSON.stringify({ hashed_person_id: hashedPersonId, channel: "linq" }),
       signal: AbortSignal.timeout(4000),
     });

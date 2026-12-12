@@ -115,8 +115,9 @@ describe("life rpg engine", () => {
   it("opens with a classic main menu and navigates by number", () => {
     const { out } = run([["START", at(DAY1)], ["3", at(DAY1)], ["1", at(DAY1)]]);
     expect(out[0][1]).toContain("1. ⚔️ Quest board");
-    expect(out[0][1]).toContain("3. 🏪 Shop");
-    expect(out[1][0]).toContain("━━ SHOP ━━");
+    expect(out[0][1]).toContain("Obvious exits");
+    expect(out[0][1]).toContain("3. 🧙 Merchant");
+    expect(out[1][0]).toContain("THE MERCHANT");
     expect(out[2][0]).toContain("Focus Potion is 15g. You have 10g");
   });
 
@@ -249,5 +250,22 @@ describe("language and questions", () => {
       ...at(DAY1), intent: { t: "todos", text: "laundry\ntaxes" },
     });
     expect(o.player.monsters.map((m) => m.name)).toEqual(["Laundry Golem", "Tax Hydra"]);
+  });
+
+  it("names the hero and raises attributes from real wins", () => {
+    const { p, out } = run([["START", at(DAY1)], ["name Aria", at(DAY1)], ["call mom, tax form", at(DAY1)], ["call mom done", at(DAY1)], ["hit tax", at(DAY1)], ["status", at(DAY1)]]);
+    expect(out[1][0]).toContain("Hail, Aria the Wanderer");
+    expect(out[3][0]).toContain("CHA +1");
+    expect(out[5][0]).toContain("CHARACTER SHEET");
+    expect(out[5][0]).toContain("Aria · Lv1");
+    expect(out[5][0]).toMatch(/【CHA】 9/);
+    expect(out[5][0]).toMatch(/【WIS】 9/);
+    expect(p.name).toBe("Aria");
+  });
+
+  it("does not read 'name' inside a to-do as a name", () => {
+    const { p } = run([["START", at(DAY1)], ["rename the files, laundry", at(DAY1)]]);
+    expect(p.name).toBeUndefined();
+    expect(p.monsters).toHaveLength(2);
   });
 });
