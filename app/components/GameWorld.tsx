@@ -8,7 +8,8 @@ import type { HeroKind, SpaceId, World } from "@/lib/world3d/engine";
 import Panel from "./Panel";
 import Talk from "./Talk";
 import Icon from "./Icon";
-import CharacterCreate, { DEFAULT_STYLE, paintStandee, type HeroStyle } from "./CharacterCreate";
+import CharacterCreate, { DEFAULT_STYLE, Standee, paintStandee, type HeroStyle } from "./CharacterCreate";
+import GameMenu from "./GameMenu";
 import { lookWords } from "@/lib/heroes";
 import { art, lookPortrait, type PublicHero } from "@/lib/world";
 
@@ -51,7 +52,9 @@ export default function GameWorld({ sms }: { sms: string | null }) {
   const [picking, setPicking] = useState(false);
   const [profile, setProfile] = useState<PublicHero | null>(null);
   const [nudge, setNudge] = useState(false);
-  const [wear, setWear] = useState<string | null>(null); // look words to text after the mirror
+  const [wear, setWear] = useState<string | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [heroCv, setHeroCv] = useState<HTMLCanvasElement | null>(null); // the badge face, painted from the mirror // look words to text after the mirror
   const doneRef = useRef<StepId[]>([]);
 
   const current = STEPS.find((s) => !done.includes(s.id)) ?? null;
@@ -120,7 +123,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
       if (look) { w.setHero(look); setHeroKind(look); }
       // walk the world as the hero made in the mirror
       const saved = profileStyle ?? readStyle();
-      if (saved) paintStandee(saved).then((cv) => { if (alive) w?.setHeroCanvas(cv); });
+      if (saved) paintStandee(saved).then((cv) => { if (alive) { w?.setHeroCanvas(cv); setHeroCv(cv); } });
       if (token || fresh) { w.go("home"); setSpace("home"); w.intro(); }
       if (!look) setPicking(true); // first visit: choose a look before anything else
       // a shared link may open one screen straight away (/?open=trials, board or table)
@@ -146,7 +149,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
     w.setGuide(wayTo(space, current.where, current.id));
   }, [current, space, ready]);
 
-  useEffect(() => { if (world.current) world.current.paused = !!open || finale || picking; }, [open, finale, picking]);
+  useEffect(() => { if (world.current) world.current.paused = !!open || finale || picking || menu; }, [open, finale, picking, menu]);
 
   const close = () => {
     const was = open;
@@ -175,26 +178,30 @@ export default function GameWorld({ sms }: { sms: string | null }) {
       <div className="game-canvas" ref={host} />
       {!ready && <div className="game-loading">Lighting the hearth…</div>}
 
+      {/* The HUD, grouped the way games do it: who you are, what's next, the one real action, and a menu */}
       <header className="hud-top">
-        <div className="hud-brand">
-          <b>{profile && space === "home" ? `${profile.name}'s room` : "Life RPG"}</b>
-          <span>{PLACE[space]}</span>
-        </div>
+        <button className="hud-hero" onClick={() => setMenu(true)} aria-label="Open the menu">
+          <span className="hud-face-wrap">{heroCv ? <Standee canvas={heroCv} className="hud-face" face /> : <span className="hud-face" />}</span>
+          <span className="hud-who">
+            <b>{profile?.name ?? "Wanderer"} <small className="hud-lv">Lv {profile?.level ?? 1}</small></b>
+            <em>{PLACE[space]}</em>
+          </span>
+        </button>
         {current ? (
-          <div className="hud-next">
-            <span className="hud-next-k">NEXT · {STEPS.indexOf(current) + 1}/{STEPS.length}</span>
-            <span className="hud-next-t">{current.text}</span>
-            <span className="dots">{STEPS.map((s) => <i key={s.id} className={done.includes(s.id) ? "on" : s.id === current.id ? "now" : ""} />)}</span>
-            <button className="go" onClick={lead}>{current.id === "start" ? "Begin ▸" : "Lead me ▸"}</button>
-            <button className="skip" onClick={skipGuide} aria-label="Skip the guide"><Icon name="close" size={14} /></button>
+          <div className="hud-quest">
+            <span className="hud-quest-k">Quest {STEPS.indexOf(current) + 1}/{STEPS.length}</span>
+            <span className="hud-quest-t">{current.text}</span>
+            <button className="go" onClick={lead}>{current.id === "start" ? "Begin" : "Lead me"}</button>
+            <button className="skip" onClick={skipGuide} aria-label="Hide the guide"><Icon name="close" size={13} /></button>
           </div>
-        ) : (
-          <div className="hud-next free"><span className="hud-next-k">FREE ROAM</span><span className="hud-next-t">The real quests are in your Messages.</span></div>
-        )}
-        {/* A shortcut to the practice table from anywhere (reviewer note: the guide is long before you can try a task) */}
-        <button className="try-now" onClick={() => setOpen("table")}><Icon name="sword" size={16} /> Try a quest</button>
-        {sms ? <a className="cta small" href={sms}><Icon name="letter" size={16} /> Text START</a> : <span className="cta small cta-off">Soon</span>}
+        ) : <span className="hud-spacer" />}
+        <div className="hud-right">
+          {sms ? <a className="cta small hud-start" href={sms}><Icon name="letter" size={16} /><span>Text START</span></a> : null}
+          <button className="hud-menu" onClick={() => setMenu(true)} aria-label="Menu"><Icon name="menu" size={20} /><span>Menu</span></button>
+        </div>
       </header>
+      {/* the practice table is always one tap away (reviewer note), as the game's round action button */}
+      <button className="hud-practice" onClick={() => setOpen("table")} aria-label="Practice a quest"><Icon name="sword" size={24} /><span>Practice</span></button>
 
       {call && !open && (
         <div className="call" style={{ left: call.x, top: call.y }} onClick={() => world.current?.walkToSpot("keeper")}>
@@ -217,20 +224,29 @@ export default function GameWorld({ sms }: { sms: string | null }) {
       )}
       {hover && !open && <div className="hover-tag" style={{ left: hover.x, top: hover.y }}>{hover.label}</div>}
 
-      <nav className="hud-bottom">
-        <button className={space === "home" ? "on" : ""} onClick={() => travel("home")}><Icon name="bed" size={16} /> My room</button>
-        <button className={space === "tavern" ? "on" : ""} onClick={() => travel("tavern")}><Icon name="mug" size={16} /> Tavern</button>
-        <button className={space === "square" ? "on" : ""} onClick={() => travel("square")}><Icon name="house" size={16} /> Hearthmoor</button>
-        <button onClick={() => setOpen("keeper")}><Icon name="lantern" size={16} /> Story</button>
-        <button onClick={() => setOpen("guide")}><Icon name="scroll" size={16} /> Guide</button>
-      </nav>
-      <p className="hud-hint">Tap the floor to walk · tap people and things</p>
+      {menu && (
+        <GameMenu
+          space={space}
+          place={PLACE[space]}
+          hero={profile}
+          heroCv={heroCv}
+          onClose={() => setMenu(false)}
+          onAct={(act) => {
+            setMenu(false);
+            if (act.kind === "open") setOpen(act.id);
+            else if (act.kind === "travel") travel(act.to);
+            else if (act.kind === "mirror") setPicking(true);
+            else window.location.href = act.href;
+          }}
+        />
+      )}
+      {!done.includes("downstairs") ? <p className="hud-hint">Tap the floor to walk · tap people and things</p> : null}
 
       {picking && (
         <CharacterCreate
           raceLocked={!!readStyle() && !profile?.rebirth}
           initial={(() => { try { return JSON.parse(localStorage.getItem("lrpg-style") || "null"); } catch { return null; } })()}
-          onDone={(s) => { try { localStorage.setItem("lrpg-style", JSON.stringify(s)); } catch {} paintStandee(s).then((cv) => world.current?.setHeroCanvas(cv)); setWear(lookWords(s)); pickLook(s.race === "elf" || (s.race === "human" && s.body === 1) ? "hero_f" : "hero_m"); }}
+          onDone={(s) => { try { localStorage.setItem("lrpg-style", JSON.stringify(s)); } catch {} paintStandee(s).then((cv) => { world.current?.setHeroCanvas(cv); setHeroCv(cv); }); setWear(lookWords(s)); pickLook(s.race === "elf" || (s.race === "human" && s.body === 1) ? "hero_f" : "hero_m"); }}
         />
       )}
       {fade && <div className="door-fade"><span>{fade}</span></div>}

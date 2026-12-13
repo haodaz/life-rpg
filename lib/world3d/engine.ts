@@ -511,13 +511,30 @@ export class World {
     this.place(P.herbs(), -4.86, 2.7, -2.4, Math.PI / 2);
     for (const z of [-1.0, 2.5]) this.place(P.sconce(), -4.84, 1.7, z, Math.PI / 2);
     for (const x of [-4.75, 4.3]) this.place(P.sconce(), x, 1.7, -3.84);
-    this.place(P.crates(), 4.25, 0.0625, -1.1);
+    this.place(P.crates(), 4.3, 0.0625, 2.45); // out of the way of the kitchen arch
     this.place(P.painting(), -3.85, 2.25, -3.86);
     // the entryway: mat, coat stand, boots and sticks, daylight spilling in at the door
     this.place(P.doormat(), EX + 0.15, 0.0625, EZ0 + ED - 0.55);
     this.place(P.coatRack(), EX - 0.65, 0.0625, EZ0 + 0.45);
     this.place(P.bootRack(), EX - 0.68, 0.0625, EZ0 + 1.05, Math.PI / 2);
     this.doorGlow(EX + 0.15, EZ0 + ED - 0.9);
+    // the kitchen, joined on the right through a timber arch (no wall in the camera's way); Marta bakes here
+    const KX = 7.1;
+    this.place(P.plinth(4.5, 5.25, 0.6, "wood"), KX, -0.6, -1.5);
+    this.place(P.kitchenShell(4.2, 5, 3.4), KX, 0, -1.5);
+    this.place(P.archway(1.6, 2.7), 4.95, 0.0625, -2.25);
+    this.place(P.fireplace(), 7.3, 0.0625, -3.45);
+    this.flames(7.3, 0.13, -3.4);
+    this.emberFx(7.3, 0.5, -3.3);
+    this.place(P.shelf(1.6), 5.85, 0.0625, -3.62);
+    this.place(P.counter(2.2), 7.45, 0.0625, -0.6);
+    this.place(P.candle(), 7.0, 0.96, -0.6);
+    this.place(P.barrel(), 8.75, 0.0625, -2.65);
+    this.place(P.barrel(), 8.75, 0.0625, -1.9);
+    this.place(P.crates(), 8.6, 0.0625, 0.45);
+    this.place(P.herbs(), 8.5, 2.6, -3.86);
+    this.place(P.plant(), 5.6, 0.0625, 0.55);
+    this.dustFx(5.2, 9.0, -3.6, 0.8);
     // where the old back door was: a quiet corner
     this.place(P.barrel(), 4.35, 0.0625, -3.3);
     this.place(P.plant(), 3.55, 0.0625, -3.45);
@@ -534,7 +551,7 @@ export class World {
     this.npc("chr_merchant", -3.75, -0.05, [0, 2], 0.8);
     this.npc("chr_dragon", -2.4, -2.45, [0, 1], 0.55, PX * 0.75);
     this.npc("chr_clerk", -3.35, 2.05, [0, 0, 0, 2], 0.5);
-    this.npc("chr_baker", 2.05, 2.55, [0, 0, 2], 0.6);
+    this.npc("chr_baker", 6.25, -2.35, [0, 0, 2], 0.6);
     this.emberFx(-2.4, 0.5, -3.3);
     this.dustFx(-4.5, 4.5, -3.5, 3.5);
     const hs: Hotspot[] = [
@@ -543,7 +560,7 @@ export class World {
       { id: "merchant", label: "Merchant", x: -3.75, z: -0.05, y: 0, standX: -2.85, standZ: 0.2, w: 1.2, h: 1.8, d: 1.0 },
       { id: "stairs", label: "Upstairs: your room", x: -4.45, z: -2.4, y: 0, standX: -3.45, standZ: -1.15, w: 1.0, h: 2.6, d: 3.0 },
       { id: "dragon", label: "Ember, the little dragon", x: -2.4, z: -2.45, y: 0, standX: -1.5, standZ: -1.75, w: 1.2, h: 1.0, d: 0.7 },
-      { id: "baker", label: "Marta the baker", x: 2.05, z: 2.55, y: 0, standX: 2.75, standZ: 3.25, w: 0.9, h: 2.0, d: 0.8 },
+      { id: "baker", label: "Marta the baker", x: 6.25, z: -2.35, y: 0, standX: 6.25, standZ: -1.45, w: 0.9, h: 2.0, d: 0.8 },
       { id: "hearth", label: "The hearth", x: -2.4, z: -3.35, y: 0.6, standX: -2.4, standZ: -1.7, w: 2.3, h: 2.6, d: 0.8 },
       { id: "table", label: "Practice table", x: 1.2, z: 1.9, y: 0, standX: 1.2, standZ: 1.05, w: 1.3, h: 1.0, d: 1.3 },
       { id: "patron", label: "Pell the clerk", x: -3.35, z: 2.05, y: 0, standX: -2.6, standZ: 3.0, w: 0.9, h: 1.9, d: 0.8 },
@@ -551,7 +568,7 @@ export class World {
     ];
     hs.forEach((s) => this.spot(s));
     return {
-      bounds: { x0: -4.6, z0: -3.2, x1: 4.6, z1: EZ0 + ED - 0.35 },
+      bounds: { x0: -4.6, z0: -3.2, x1: 9.0, z1: EZ0 + ED - 0.35 },
       blockers: [
         // the front edge is open air except where the entryway leads out
         { x0: -5, z0: 3.75, x1: EX - 0.7, z1: 7 }, { x0: EX + 0.85, z0: 3.75, x1: 5, z1: 7 },
@@ -560,11 +577,15 @@ export class World {
         { x0: -3.6, z0: -4, x1: -1.2, z1: -2.85 }, { x0: 0.3, z0: -2.8, x1: 3.2, z1: -1.8 }, { x0: 0.6, z0: -4, x1: 2.9, z1: -2.8 },
         { x0: -3.3, z0: 0.7, x1: -1.9, z1: 2.1 }, { x0: 0.5, z0: 1.2, x1: 1.9, z1: 2.6 }, { x0: 3.2, z0: -0.2, x1: 4.8, z1: 1.6 },
         { x0: -4.3, z0: -0.45, x1: -3.2, z1: 0.35 }, { x0: -4.95, z0: -3.95, x1: -3.95, z1: -0.85 }, { x0: -4.8, z0: 3.0, x1: -4.0, z1: 3.9 }, { x0: 4.0, z0: 3.0, x1: 4.8, z1: 3.9 },
-        { x0: 3.6, z0: -1.6, x1: 4.8, z1: -0.6 }, { x0: 4.1, z0: -3.7, x1: 4.8, z1: -2.0 }, { x0: -4.8, z0: 0.4, x1: -4.1, z1: 2.4 }, { x0: -3.8, z0: 1.7, x1: -2.9, z1: 2.5 }, { x0: 1.6, z0: 2.2, x1: 2.5, z1: 2.9 },
+        { x0: 3.7, z0: 1.95, x1: 4.85, z1: 2.95 }, { x0: -4.8, z0: 0.4, x1: -4.1, z1: 2.4 }, { x0: -3.8, z0: 1.7, x1: -2.9, z1: 2.5 },
+        // the kitchen: arch posts either side of the doorway, its furniture, and the open edge in front of it
+        { x0: 4.6, z0: -4, x1: 5.3, z1: -2.95 }, { x0: 4.6, z0: -1.55, x1: 5.3, z1: 1.0 }, { x0: 4.6, z0: 1.0, x1: 10, z1: 4 },
+        { x0: 6.2, z0: -4, x1: 8.3, z1: -2.85 }, { x0: 5.0, z0: -4, x1: 6.7, z1: -3.25 }, { x0: 6.25, z0: -1.0, x1: 8.65, z1: -0.2 },
+        { x0: 8.2, z0: -3.05, x1: 9.4, z1: -1.45 }, { x0: 8.0, z0: -0.05, x1: 9.4, z1: 1.1 }, { x0: 5.2, z0: 0.2, x1: 5.95, z1: 0.95 },
       ],
       hotspots: hs,
       spawn: [-0.4, 2.4],
-      view: { x0: -5.2, z0: -4.2, x1: 5.2, z1: EZ0 + ED + 0.3 },
+      view: { x0: -5.2, z0: -4.2, x1: 9.6, z1: EZ0 + ED + 0.3 },
       fill: 0xf4ecd8,
       backdrop: { src: "/art/bg-square.jpg", mode: 0 }, // the world outside the cut-away room
     };

@@ -752,3 +752,47 @@ export function entryway(w: number, d: number, H: number) {
   g.fillBox(4, u(1.15), dz0 + u(0.6), 5, u(1.25), dz0 + u(0.7), C.gold);
   return g;
 }
+
+/**
+ * The kitchen beside the tavern: a stone-flag floor and a back wall of tiles over a timber wainscot, with a row
+ * of hooks and copper pans. Only the back wall: the tavern side and the front stay open to the camera.
+ */
+export function kitchenShell(w: number, d: number, H: number) {
+  const W = u(w), D = u(d), h = u(H);
+  const g = new VoxelBuilder(W, h, D);
+  // big stone flags, 8x8 voxels, each slightly different, with mortar lines
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    const seam = x % 8 === 0 || z % 8 === 0;
+    const k = ((x >> 3) * 7 + (z >> 3) * 13) % 5;
+    const flag = [C.stone, C.stoneLight, mixC(C.stone, C.stoneLight, 0.5), mixC(C.stone, C.cobbleAlt, 0.5), C.cobble][k];
+    g.set(x, 0, z, seam ? C.cobbleGap : flag);
+  }
+  // back wall (z = 0 side): timber wainscot, then glazed cream tiles with a blue-green band, beam on top
+  for (let y = 1; y < h; y++) for (let x = 0; x < W; x++) for (let z = 0; z < 2; z++) {
+    let c = y < u(1.0) ? (x % 12 === 0 ? C.woodDark : C.wood) : y < u(1.1) ? C.beamDark
+      : (x % 4 === 0 || y % 4 === 0) ? C.plasterShade : y > u(1.7) && y < u(1.85) ? C.bottle1 : C.plaster;
+    if (x % u(2) < 2 && y > u(1.1)) c = C.beam;
+    if (y > h - 3) c = C.beam;
+    g.set(x, y, z, c);
+  }
+  // a rail of hooks with copper pans and a ladle
+  for (let x = 4; x < W - 4; x++) g.set(x, u(2.5), 2, C.metal);
+  for (let i = 0; i < Math.floor((W - 12) / 14); i++) {
+    const cx = 10 + i * 14;
+    for (let y = u(1.9); y < u(2.5); y++) g.set(cx, y, 2, C.metal);
+    for (let dy = 0; dy < 6; dy++) for (let dx = -3; dx <= 3; dx++) if (dx * dx + (dy - 3) * (dy - 3) <= 10) g.set(cx + dx, u(1.9) - dy, 3, i % 2 ? 0xc77a43 : 0xb8693a);
+  }
+  return g;
+}
+
+/** A timber arch: two posts and a beam, the doorway between two rooms without a wall in the camera's way. */
+export function archway(span: number, H: number) {
+  const S = u(span), h = u(H);
+  const g = new VoxelBuilder(4, h, S);
+  for (let y = 0; y < h; y++) for (let x = 0; x < 4; x++) { for (let z = 0; z < 3; z++) g.set(x, y, z, C.beamDark); for (let z = S - 3; z < S; z++) g.set(x, y, z, C.beamDark); }
+  for (let y = h - u(0.3); y < h; y++) for (let x = 0; x < 4; x++) for (let z = 0; z < S; z++) g.set(x, y, z, (z % 8 === 0) ? C.beamDark : C.beam);
+  // a little sign over the arch: a painted loaf
+  for (let y = h - u(0.75); y < h - u(0.32); y++) for (let z = (S >> 1) - 7; z < (S >> 1) + 7; z++) g.set(4 > 3 ? 3 : 0, y, z, C.woodLight);
+  for (let y = h - u(0.66); y < h - u(0.42); y++) for (let z = (S >> 1) - 4; z < (S >> 1) + 4; z++) g.set(3, y, z, C.gold);
+  return g;
+}
