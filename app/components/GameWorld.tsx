@@ -42,6 +42,8 @@ export default function GameWorld({ sms: smsPlain }: { sms: string | null }) {
   // the hero made in the mirror rides along with the first text ("START look elf wheat plum midnight"),
   // so the iMessage line remembers it for this phone and every card shows that hero
   const [lookW, setLookW] = useState<string | null>(null);
+  const [practiced, setPracticed] = useState(true); // the Practice hint shows until the first practice duel
+  useEffect(() => { try { setPracticed(localStorage.getItem("lrpg-practiced") === "1"); } catch { setPracticed(false); } }, []);
   const sms = smsPlain && lookW ? smsPlain.replace(/body=[^&]*/, `body=${encodeURIComponent(`START look ${lookW}`)}`) : smsPlain;
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<World | null>(null);
@@ -211,7 +213,14 @@ export default function GameWorld({ sms: smsPlain }: { sms: string | null }) {
         </div>
       </header>
       {/* the practice table is always one tap away (reviewer note), as the game's round action button */}
-      <button className="hud-practice" onClick={() => setOpen("table")} aria-label="Practice a quest"><Icon name="sword" size={24} /><span>Practice</span></button>
+      <button className="hud-practice" onClick={() => { setOpen("table"); setPracticed(true); try { localStorage.setItem("lrpg-practiced", "1"); } catch {} }} aria-label="Practice a quest"><Icon name="sword" size={24} /><span>Practice</span></button>
+      {/* which first click (reviewer note): Practice works right here; Text START is the real game on the phone */}
+      {!practiced && !open && !menu && !picking && (
+        <div className="practice-hint" aria-hidden="true">
+          <span className="ph-long"><b>On a computer?</b> Try a duel here. <em>Text START</em> plays for real on your phone.</span>
+          <span className="ph-short">Try it here, no phone needed</span>
+        </div>
+      )}
 
       {call && !open && (
         <div className="call" style={{ left: call.x, top: call.y }} onClick={() => world.current?.walkToSpot("keeper")}>
