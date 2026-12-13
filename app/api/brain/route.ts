@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   const playerKey = "brain-" + hashHandle("brain:" + session).slice(0, 24);
   const turns = [];
   for (const m of messages.slice(0, 10)) {
-    const t = await takeTurn({ playerKey, text: m, mirror: "brain-turns" });
+    const t = await takeTurn({ playerKey, text: m, mirror: "brain-turns", tz: typeof body.tz === "string" ? body.tz.slice(0, 64) : undefined });
     turns.push({ in: m, replies: t.replies, intent: t.intent, ms: t.ms, model: t.model });
   }
   const last = await takeLastState(playerKey);

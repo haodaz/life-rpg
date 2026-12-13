@@ -161,7 +161,7 @@ export type Outcome = { player: Player; replies: Reply[]; intent: string };
  * `answer`: a model-written reply to a question. `intent`: what the model understood the message to mean,
  * used instead of the rules when present (the rules still run when the model is off or slow).
  */
-export type Ctx = { now: Date; rng: () => number; stepsFor?: (task: string) => string[] | undefined; answer?: string; intent?: Parsed };
+export type Ctx = { now: Date; rng: () => number; stepsFor?: (task: string) => string[] | undefined; answer?: string; intent?: Parsed; tz?: string };
 
 const MAX_BOARD = 12;
 const MAX_LEVEL = 9;
@@ -576,7 +576,10 @@ export function resolve(p: Player, target: string): { ids: number[]; ambiguous: 
 
 export function play(prev: Player | null, id: string, raw: string, ctx: Ctx): Outcome {
   const isNew = !prev;
-  const p: Player = prev ? structuredClone(prev) : newPlayer(id, ctx);
+  // A new hero starts in the time zone the caller knows (the browser's, on the web); iMessage keeps the default.
+  const startTz = ctx.tz && validTz(ctx.tz) ? ctx.tz : undefined;
+  const p: Player = prev ? structuredClone(prev) : newPlayer(id, ctx, startTz);
+  if (prev && startTz && !p.tzTold && p.tz !== startTz) p.tz = startTz;
   p.reminders ??= [];
   p.lang ??= "en";
   const parsed = ctx.intent ?? parse(raw);
@@ -888,11 +891,17 @@ function headsText(p: Player, m: Monster): string {
     : `${m.emoji} The ${m.name} has ${left} head${left === 1 ? "" : "s"}. Cut them one at a time:\n${lines.join("\n")}\nText "hit ${shortName(m)}" after each one.`;
 }
 
+/** "7:00 PM tomorrow, Sun Dec 13 (EST)": the full day, date and zone, so a reminder is never set for the wrong time. */
+function fullWhen(p: Player, at: Date, now: Date): string {
+  const date = new Intl.DateTimeFormat(isZh(p) ? "zh-CN" : "en-US", { timeZone: p.tz, weekday: "short", month: "short", day: "numeric" }).format(at);
+  return S(p, `${when(p, at, now)}, ${date} (${tzShort(p.tz, now)})`, `${when(p, at, now)}（${date}，${tzShort(p.tz, now)}）`);
+}
+
 function trapQuestion(p: Player, m: Monster, at: Date, ctx: Ctx): string {
-  const zone = p.tzTold ? "" : S(p, `\n(${tzShort(p.tz, ctx.now)} time. Text "time zone PT" to change.)`, `\n（按 ${tzShort(p.tz, ctx.now)} 时间。发「时区 北京」可以改。）`);
+  const zone = p.tzTold ? "" : S(p, `\nWrong time zone? Text "time zone PT" (or ET, CT, London…) first.`, `\n时区不对？先发「时区 北京」或「时区 美西」。`);
   return S(p,
-    `⏰ Set a trap for the ${m.name} at ${when(p, at, ctx.now)}? I'll text you when it stirs. (yes / no)`,
-    `⏰ ${when(p, at, ctx.now)}给${mn(p, m)}设个陷阱？它一动我就发消息叫你。（好 / 不用）`,
+    `⏰ Set a trap for the ${m.name} at ${fullWhen(p, at, ctx.now)}? I'll text you when it stirs. (yes / no)`,
+    `⏰ ${fullWhen(p, at, ctx.now)}给${mn(p, m)}设个陷阱？它一动我就发消息叫你。（好 / 不用）`,
   ) + zone;
 }
 

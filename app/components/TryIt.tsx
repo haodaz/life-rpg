@@ -36,7 +36,7 @@ export default function TryIt() {
     setText("");
     setThread((t) => [...t, { me: true, text: msg }]);
     try {
-      const r = await fetch("/api/brain", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: msg, session }) });
+      const r = await fetch("/api/brain", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: msg, session, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
       const j = await r.json();
       const raw: { text: string; card?: unknown }[] = j.turns?.[0]?.replies ?? [];
       const replies: Bubble[] = await Promise.all(

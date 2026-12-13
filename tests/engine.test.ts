@@ -216,7 +216,8 @@ describe("language and questions", () => {
     expect(out[0][0]).toContain("报税九头蛇");
     expect(out[0][0]).toContain("思念之灵");
     expect(out[0].join("\n")).toContain("找出去年的报税单");
-    expect(out[0].at(-1)).toContain("今天晚上7:00给洗衣魔像设个陷阱");
+    expect(out[0].at(-1)).toContain("今天晚上7:00");
+    expect(out[0].at(-1)).toContain("给洗衣魔像设个陷阱");
     expect(out[1][0]).toContain("陷阱设好了");
     expect(out[2][0]).toContain("你一击命中洗衣魔像");
     expect(out[3][0]).toContain("你砍掉了报税九头蛇的一个头");
@@ -303,5 +304,13 @@ describe("language and questions", () => {
     expect(p.trophies).toEqual({ golem: 1, kraken: 1 });
     expect(out[3][0]).toContain("Red ribbon");
     expect(p.look).toBe("hero_f");
+  });
+
+  it("starts a web hero in the browser's time zone and names the date and zone before setting a trap", () => {
+    const o = play(null, "h", "laundry at 7pm", { ...at(DAY1), tz: "America/Los_Angeles" });
+    expect(o.player.tz).toBe("America/Los_Angeles");
+    const q = o.replies.at(-1)!.text;
+    expect(q).toContain("7:00 PM today, Sat, Dec 12 (PST)");
+    expect(q).toContain("Wrong time zone?");
   });
 });

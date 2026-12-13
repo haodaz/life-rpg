@@ -29,7 +29,7 @@ export async function heroByToken(token: string): Promise<Player | null> {
 
 const ROSTER = "roster"; // players reachable by iMessage: { [playerKey]: chatId }
 
-export async function takeTurn(opts: { playerKey: string; text: string; mirror: string | null; chatId?: string; now?: Date }): Promise<TurnResult> {
+export async function takeTurn(opts: { playerKey: string; text: string; mirror: string | null; chatId?: string; now?: Date; tz?: string }): Promise<TurnResult> {
   const t0 = Date.now();
   const store = getStore();
   const key = `player:${opts.playerKey}`;
@@ -51,7 +51,7 @@ export async function takeTurn(opts: { playerKey: string; text: string; mirror: 
   }
 
   const outcome = play(prev, opts.playerKey, opts.text, {
-    now, rng: Math.random, stepsFor: (t) => steps.get(t), intent: got?.intent, answer: got?.answer,
+    now, rng: Math.random, stepsFor: (t) => steps.get(t), intent: got?.intent, answer: got?.answer, tz: opts.tz,
   });
   if (opts.chatId) outcome.player.chatId = opts.chatId;
   if (outcome.intent === "profile") {
