@@ -14,6 +14,7 @@ export default function TryIt({ sms }: { sms?: string | null } = {}) {
   const [thread, setThread] = useState<Bubble[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [secs, setSecs] = useState(0);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -25,6 +26,13 @@ export default function TryIt({ sms }: { sms?: string | null } = {}) {
     }
     setSession(s);
   }, []);
+
+  useEffect(() => {
+    if (!busy) return;
+    setSecs(0);
+    const t = setInterval(() => setSecs((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
 
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
@@ -73,10 +81,15 @@ export default function TryIt({ sms }: { sms?: string | null } = {}) {
             {b.text}
           </div>
         ))}
-        {busy && <div className="bubble them typing">•••</div>}
+        {busy && <div className="sent-tag">Delivered ✓</div>}
+        {busy && (
+          <div className="bubble them typing" role="status" aria-live="polite">
+            <span className="dots3"><i /><i /><i /></span> The Keeper is writing your battle… <b>{secs}s</b>
+          </div>
+        )}
         {thread.length > 1 && !busy && (
           <div className="try-real">
-            Practice only, not saved. To make these your real quests, text them to the line.
+            Finished one? Type &quot;laundry done&quot; (or &quot;done&quot; + its name) to strike it. Practice only, not saved: text the line to make these real.
             {sms ? <a className="cta small" href={sms}>💬 Text START</a> : null}
           </div>
         )}
@@ -86,7 +99,7 @@ export default function TryIt({ sms }: { sms?: string | null } = {}) {
       </div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="iMessage" aria-label="Message" maxLength={300} />
-        <button type="submit" disabled={busy || !text.trim()}>Send</button>
+        <button type="submit" disabled={busy || !text.trim()}>{busy ? "Sending…" : "Send"}</button>
       </form>
       <button className="link" onClick={reset}>New hero</button>
     </div>
