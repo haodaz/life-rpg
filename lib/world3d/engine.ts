@@ -7,6 +7,7 @@ import type { VoxelBuilder } from "../voxel/VoxelBuilder";
 import * as P from "./props";
 import { GEAR } from "../engine";
 import { KIND_ART, art, type PublicHero } from "../world";
+import { ICONS, SLOT_ICON, type IconName } from "../icons";
 
 /** The sample room shown before a hero has a profile link: a few trophies so the idea reads at a glance. */
 const SAMPLE_HERO: PublicHero = { name: "Hero", look: "hero_m", level: 3, title: "Squire", slain: 9, streak: 3, trophies: { golem: 3, spirit: 2, hydra: 1, kraken: 1, elemental: 2 }, gear: ["golem", "spirit"] };
@@ -489,7 +490,7 @@ export class World {
     kinds.forEach((k, i) => this.frame(art(KIND_ART[k] ?? "monster-shade"), -3.0 + (i % 6) * 0.6, 2.95 - Math.floor(i / 6) * 0.68, -2.86));
     // worn gear shows on the stand
     const icons: [number, number][] = [[0, 1.75], [0, 1.25], [-0.42, 1.32], [0.42, 1.32], [0, 0.85]];
-    hero.gear.slice(0, 5).forEach((id, i) => { const g = GEAR[id]; if (g) this.icon(g.emoji, 0.4 + icons[i][0], icons[i][1], -2.45); });
+    hero.gear.slice(0, 5).forEach((id, i) => { const g = GEAR[id]; if (g) this.icon(SLOT_ICON[g.slot], 0.4 + icons[i][0], icons[i][1], -2.45); });
     const hs: Hotspot[] = [
       { id: "trophies", label: `Trophies (${kinds.length})`, x: -1.5, z: -2.85, y: 1.8, standX: -1.2, standZ: -0.3, w: 3.8, h: 1.6, d: 0.3 },
       { id: "gear", label: "Your gear", x: 0.4, z: -2.6, y: 0, standX: 0.4, standZ: -1.6, w: 1.0, h: 2.0, d: 0.6 },
@@ -526,13 +527,16 @@ export class World {
     this.root.add(pic);
   }
 
-  /** An emoji drawn to a little canvas and stood up facing the camera (gear on the stand). */
-  private icon(emoji: string, x: number, y: number, z: number) {
+  /** A drawn gear icon on a little parchment tag, stood up facing the camera (gear on the stand). */
+  private icon(name: IconName, x: number, y: number, z: number) {
     const cv = document.createElement("canvas");
     cv.width = cv.height = 64;
     const ctx = cv.getContext("2d")!;
-    ctx.font = "52px serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText(emoji, 32, 36);
+    ctx.fillStyle = "#fff7e6"; ctx.strokeStyle = "#3b2f2a"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(4, 4, 56, 56, 10); ctx.fill(); ctx.stroke();
+    ctx.save(); ctx.translate(12, 12); ctx.scale(40 / 24, 40 / 24);
+    ctx.strokeStyle = "#a8730c"; ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.stroke(new Path2D(ICONS[name])); ctx.restore();
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.1 }));

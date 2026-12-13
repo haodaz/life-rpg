@@ -7,17 +7,10 @@ import { KIND_ART, PROLOGUE, REGIONS, art, lookPortrait, monsterArt, type Public
 import TryIt from "./TryIt";
 import LiveTurns from "./LiveTurns";
 import Talk, { type TalkLine } from "./Talk";
+import Icon from "./Icon";
+import QuestStory from "./QuestStory";
+import { ITEM_ICON, SLOT_ICON } from "@/lib/icons";
 
-const SAMPLE: { me?: boolean; text: string }[] = [
-  { me: true, text: "laundry at 7pm, tax form, call mom" },
-  { text: "━━ ENCOUNTER ━━\nThree monsters appear!\n🧺 Laundry Golem Lv2  ▰▰\n📄 Tax Hydra Lv5  ▰▰▰▰▰\n📞 Spirit of Missing Lv1  ▰" },
-  { text: "📄 The Tax Hydra has 3 heads. Cut them one at a time:\n① Find last year's return\n② Gather this year's forms\n③ Fill in page one, nothing more" },
-  { text: "⏰ Set a trap for the Laundry Golem at 7:00 PM today? (yes / no)" },
-  { me: true, text: "yes" },
-  { text: "━━ TRAP SPRUNG ━━\n⏰ 7:00 PM. The Laundry Golem stirs!" },
-  { me: true, text: "laundry done" },
-  { text: "⚔️ You strike the Laundry Golem. 💥 CRITICAL HIT!\n+30 XP · 💰 +10g · DEX +1\n🎁 It dropped 👕 Freshly Laundered Tunic! You put it on." },
-];
 /** People you can talk to: they speak first, then (if there is one) lead you to the thing beside them. */
 const NPCS: Record<string, { who: string; portrait: string; color: string; bg: string; lines: string[]; then?: { label: string; open: string }; bye: string }> = {
   patron: {
@@ -56,6 +49,7 @@ const HEROES = [["hero-1", "Wanderer", 1], ["hero-2", "Squire", 3], ["hero-3", "
 
 export default function Panel({ id, sms, hero, look, onClose, onOpen }: { id: string; sms: string | null; hero?: PublicHero | null; look?: "hero_m" | "hero_f"; onClose: () => void; onOpen: (id: string) => void }) {
   if (id === "keeper") return <KeeperTalk sms={sms} look={look} onClose={onClose} />;
+  if (id === "board") return <QuestStory sms={sms} onClose={onClose} onOpen={onOpen} />;
   if (id === "merchant-talk") return <MerchantTalk onClose={onClose} onOpen={onOpen} />;
   const npc = NPCS[id];
   if (npc) {
@@ -72,7 +66,7 @@ export default function Panel({ id, sms, hero, look, onClose, onOpen }: { id: st
   return (
     <div className="overlay" onClick={onClose}>
       <div className={`sheet-panel ${id}`} onClick={(e) => e.stopPropagation()}>
-        <button className="x" onClick={onClose} aria-label="Close">✕</button>
+        <button className="x" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button>
         <Body id={id} sms={sms} hero={hero ?? null} onOpen={onOpen} />
       </div>
     </div>
@@ -115,7 +109,7 @@ function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero:
           <p className="sub">Monsters sometimes drop their gear. Better pieces are worn at once and raise an attribute.</p>
           {sampleNote}
           <div className="wares">
-            {ids.map((g) => GEAR[g]).filter(Boolean).map((g) => <div key={g.id} className="ware"><div className="ware-i">{g.emoji}</div><div><b>{g.name}</b> · {g.stat.toUpperCase()} +{g.bonus}</div></div>)}
+            {ids.map((g) => GEAR[g]).filter(Boolean).map((g) => <div key={g.id} className="ware"><div className="ware-i"><Icon name={SLOT_ICON[g.slot]} size={26} /></div><div><b>{g.name}</b> · {g.stat.toUpperCase()} +{g.bonus}</div></div>)}
             {ids.length === 0 && <p className="sub">Nothing yet. Beat a monster and see what it drops.</p>}
           </div>
         </>
@@ -128,13 +122,13 @@ function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero:
           <h2>{hero ? `${hero.name} · Lv ${hero.level} ${hero.title}` : "A blank journal"}</h2>
           {hero ? (
             <>
-              <p className="sub">🔥 {hero.streak}-day streak · ⚔️ {hero.slain} slain</p>
+              <p className="sub icon-row"><Icon name="flame" size={15} /> {hero.streak}-day streak · <Icon name="sword" size={15} /> {hero.slain} slain</p>
               {hero.token ? <a className="cta small" href={`/hero/${hero.token}`}>Open your full character sheet</a> : null}
             </>
           ) : (
             <p className="sub">Your story is written by text. Send the line your to-dos; every one you finish is written here, and the realm opens as you level.</p>
           )}
-          {!hero && sms ? <a className="cta small" href={sms}>💬 Text START</a> : null}
+          {!hero && sms ? <a className="cta small" href={sms}><Icon name="letter" size={16} /> Text START</a> : null}
         </>
       );
     case "bed":
@@ -145,29 +139,6 @@ function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero:
           <p className="sub">Heroes rest too. Out there, a Rest Shield keeps one monster from growing overnight, and every morning at 8 the line sends you the day&apos;s board.</p>
         </>
       );
-    case "board":
-      return (
-        <>
-          <p className="kicker">Quest board</p>
-          <h2>How a quest works</h2>
-          <div className="steps">
-            <div className="step"><div className="step-n">I</div><h3>Tell the realm</h3><p>Text your real to-dos to the line, commas between them. Each becomes a monster, levelled by how heavy it sounds.</p></div>
-            <div className="step"><div className="step-n">II</div><h3>The realm answers</h3><p>Big monsters split into three small first steps. Add a time and the line texts you first when it&apos;s time to strike.</p></div>
-            <div className="step"><div className="step-n">III</div><h3>Light flows home</h3><p>Finish it, text back. XP, gold and gear; your attributes grow, and Hearthlight keeps the realm alive.</p></div>
-          </div>
-          <div className="phone"><div className="thread">{SAMPLE.map((b, i) => <div key={i} className={b.me ? "bubble me" : "bubble them"}>{b.text}</div>)}</div></div>
-          <ul className="rules">
-            <li><b>START</b> → you wake in this tavern. Reply a number: quest board, character sheet, merchant, pack, traps. <b>&quot;name Aria&quot;</b> names your hero.</li>
-            <li><b>&quot;hit tax&quot;</b> cuts one head off. <b>&quot;laundry done&quot;</b> strikes it down. Skip one and it grows overnight.</li>
-            <li><b>Talk normally</b>, in English or <b>中文</b>. An open model on Nebius reads messy lists and questions; a question never becomes a monster.</li>
-          </ul>
-          {/* Reviewer note (@arabella): let me turn my own to-do into a monster right here. */}
-          <div className="board-try">
-            <button className="cta" onClick={() => onOpen("table")}>⚔️ Try it here with your own to-do</button>
-            {sms ? <a className="cta small" href={sms}>💬 Take the first quest by text</a> : null}
-          </div>
-        </>
-      );
     case "merchant":
       return (
         <>
@@ -175,11 +146,11 @@ function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero:
           <h2>&quot;Gold well spent, hero.&quot;</h2>
           <p className="sub">Every item does something real. Buy and use them by text: &quot;shop&quot;, &quot;buy potion&quot;, &quot;use scroll on tax&quot;.</p>
           <div className="wares">
-            {ITEMS.map((it) => <div key={it.id} className="ware"><div className="ware-i">{it.emoji}</div><div><b>{it.name}</b> · {it.price}g<p>{it.what}</p></div></div>)}
+            {ITEMS.map((it) => <div key={it.id} className="ware"><div className="ware-i"><Icon name={ITEM_ICON[it.id] ?? "pouch"} size={26} /></div><div><b>{it.name}</b> · {it.price}g<p>{it.what}</p></div></div>)}
           </div>
           <h3 className="mt">Gear the monsters drop</h3>
           <div className="gear-grid">
-            {Object.values(GEAR).slice(0, 12).map((g) => <div key={g.id} className="gear"><span>{g.emoji}</span> {g.name} <em>{g.stat.toUpperCase()} +{g.bonus}</em></div>)}
+            {Object.values(GEAR).slice(0, 12).map((g) => <div key={g.id} className="gear"><Icon name={SLOT_ICON[g.slot]} size={15} /> {g.name} <em>{g.stat.toUpperCase()} +{g.bonus}</em></div>)}
           </div>
         </>
       );
@@ -237,7 +208,7 @@ function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero:
                   <img src={art(monsterArt(e.name))} alt={e.name} loading="lazy" />
                   <div className="beast-name">{e.name}</div>
                   <div className="beast-from">from “{e.keys.slice(0, 3).join("”, “")}”</div>
-                  {g ? <div className="beast-drop">{g.emoji} {g.name}</div> : null}
+                  {g ? <div className="beast-drop"><Icon name={SLOT_ICON[g.slot]} size={13} /> {g.name}</div> : null}
                 </div>
               );
             })}
@@ -282,7 +253,7 @@ function KeeperTalk({ sms, look, onClose }: { sms: string | null; look?: "hero_m
   return (
     <Talk bg={art("tavern")} lines={lines} onClose={onClose} end={
       <>
-        {sms ? <a className="cta" href={sms}>💬 Text START</a> : null}
+        {sms ? <a className="cta" href={sms}><Icon name="letter" size={16} /> Text START</a> : null}
         <button className="link-btn" onClick={onClose}>Look around first</button>
       </>
     } />

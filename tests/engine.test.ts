@@ -27,9 +27,9 @@ describe("life rpg engine", () => {
   it("turns to-dos into monsters", () => {
     const { p, out } = run([["START", at(DAY1)], ["laundry, tax form, call mom", at(DAY1)]]);
     expect(out[1][0]).toContain("Three monsters appear");
-    expect(out[1][0]).toContain("🧺 Laundry Golem Lv2");
-    expect(out[1][0]).toContain("📄 Tax Hydra Lv5");
-    expect(out[1][0]).toContain("📞 Spirit of Missing Lv1");
+    expect(out[1][0]).toContain("Laundry Golem Lv2");
+    expect(out[1][0]).toContain("Tax Hydra Lv5");
+    expect(out[1][0]).toContain("Spirit of Missing Lv1");
     expect(p.monsters).toHaveLength(3);
   });
 
@@ -114,9 +114,9 @@ describe("life rpg engine", () => {
 
   it("opens with a classic main menu and navigates by number", () => {
     const { out } = run([["START", at(DAY1)], ["3", at(DAY1)], ["1", at(DAY1)]]);
-    expect(out[0][1]).toContain("1. ⚔️ Quest board");
+    expect(out[0][1]).toContain("1. Quest board");
     expect(out[0][1]).toContain("Obvious exits");
-    expect(out[0][1]).toContain("3. 🧙 Merchant");
+    expect(out[0][1]).toContain("3. Merchant");
     expect(out[1][0]).toContain("THE MERCHANT");
     expect(out[2][0]).toContain("Focus Potion is 15g. You have 10g");
   });
@@ -128,8 +128,8 @@ describe("life rpg engine", () => {
       ["buy potion", at(DAY1)],
       ["use potion", at(DAY1)],
     ]);
-    expect(out[1][0]).toContain("💰 +25g");
-    expect(out[2][0]).toContain("You got 🧪 Focus Potion");
+    expect(out[1][0]).toContain("+25g");
+    expect(out[2][0]).toContain("You got Focus Potion");
     expect(out[3][0]).toContain("I'll text you at");
     expect(p.reminders!.some((r) => r.kind === "focus")).toBe(true);
     expect(p.bag!.potion).toBe(1); // started with one, bought one, used one
@@ -191,7 +191,7 @@ describe("language and questions", () => {
     expect(p.monsters).toHaveLength(0);
     expect(out[1].join("\n")).toContain("1. English");
     expect(out[2][0]).toContain("好的，接下来用中文");
-    expect(out[2][0]).toContain("1. ⚔️ 任务板");
+    expect(out[2][0]).toContain("1. 任务板");
     expect(p.lang).toBe("zh");
     expect(p.langSet).toBe(true);
   });
@@ -277,10 +277,10 @@ describe("language and questions", () => {
       ["paperwork done", at(DAY1, 0.3)], // same helm slot, same bonus: sold
       ["status", at(DAY1)],
     ]);
-    expect(out[1][0]).toContain("It dropped 🪖 Hydra-Scale Helm! You put it on. STR +1");
-    expect(out[2][0]).toContain("so you sell it: 💰 +5g");
+    expect(out[1][0]).toContain("It dropped Hydra-Scale Helm! You put it on. STR +1");
+    expect(out[2][0]).toContain("so you sell it: +5g");
     expect(p.gear).toEqual({ head: "hydra" });
-    expect(out[3][0]).toContain("Head: 🪖 Hydra-Scale Helm (STR +1)");
+    expect(out[3][0]).toContain("Head: Hydra-Scale Helm (STR +1)");
     expect(out[3][0]).toMatch(/【STR】11/); // 8 + 2 wins + 1 helm
   });
 
@@ -312,5 +312,17 @@ describe("language and questions", () => {
     const q = o.replies.at(-1)!.text;
     expect(q).toContain("7:00 PM today, Sat, Dec 12 (PST)");
     expect(q).toContain("Wrong time zone?");
+  });
+});
+
+describe("plain text on the phone", () => {
+  it("never sends emoji, whatever the turn", () => {
+    const now = new Date("2026-12-13T17:00:00Z");
+    let p: Parameters<typeof play>[0] = null;
+    for (const msg of ["start", "menu", "laundry at 7pm, tax form, call mom", "yes", "laundry done", "hit tax", "2", "shop", "bag", "traps", "look", "中文", "菜单"]) {
+      const o = play(p, "emoji-check", msg, { now, rng: () => 0.5 });
+      p = o.player;
+      for (const r of o.replies) expect(r.text).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}]/u);
+    }
   });
 });

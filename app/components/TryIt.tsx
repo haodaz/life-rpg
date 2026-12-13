@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Icon from "./Icon";
 
 type Bubble = { me?: boolean; text: string; img?: string };
 
@@ -81,7 +82,7 @@ export default function TryIt({ sms }: { sms?: string | null } = {}) {
             {b.text}
           </div>
         ))}
-        {busy && <div className="sent-tag">Delivered ✓</div>}
+        {busy && <div className="sent-tag">Delivered <Icon name="check" size={11} stroke={2.4} /></div>}
         {busy && (
           <div className="bubble them typing" role="status" aria-live="polite">
             <span className="dots3"><i /><i /><i /></span> The Keeper is writing your battle… <b>{secs}s</b>
@@ -90,7 +91,7 @@ export default function TryIt({ sms }: { sms?: string | null } = {}) {
         {thread.length > 1 && !busy && (
           <div className="try-real">
             Finished one? Type &quot;laundry done&quot; (or &quot;done&quot; + its name) to strike it. Practice only, not saved: text the line to make these real.
-            {sms ? <a className="cta small" href={sms}>💬 Text START</a> : null}
+            {sms ? <a className="cta small" href={sms}><Icon name="letter" size={15} /> Text START</a> : null}
           </div>
         )}
       </div>

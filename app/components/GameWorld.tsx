@@ -7,6 +7,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { HeroKind, SpaceId, World } from "@/lib/world3d/engine";
 import Panel from "./Panel";
 import Talk from "./Talk";
+import Icon from "./Icon";
+import CharacterCreate from "./CharacterCreate";
 import { art, lookPortrait, type PublicHero } from "@/lib/world";
 
 type StepId = "downstairs" | "keeper" | "board" | "gate" | "start";
@@ -168,14 +170,14 @@ export default function GameWorld({ sms }: { sms: string | null }) {
             <span className="hud-next-t">{current.text}</span>
             <span className="dots">{STEPS.map((s) => <i key={s.id} className={done.includes(s.id) ? "on" : s.id === current.id ? "now" : ""} />)}</span>
             <button className="go" onClick={lead}>{current.id === "start" ? "Begin ▸" : "Lead me ▸"}</button>
-            <button className="skip" onClick={skipGuide} aria-label="Skip the guide">✕</button>
+            <button className="skip" onClick={skipGuide} aria-label="Skip the guide"><Icon name="close" size={14} /></button>
           </div>
         ) : (
           <div className="hud-next free"><span className="hud-next-k">FREE ROAM</span><span className="hud-next-t">The real quests are in your Messages.</span></div>
         )}
         {/* A shortcut to the practice table from anywhere (reviewer note: the guide is long before you can try a task) */}
-        <button className="try-now" onClick={() => setOpen("table")}>⚔️ Try a quest</button>
-        {sms ? <a className="cta small" href={sms}>💬 Text START</a> : <span className="cta small cta-off">Soon</span>}
+        <button className="try-now" onClick={() => setOpen("table")}><Icon name="sword" size={16} /> Try a quest</button>
+        {sms ? <a className="cta small" href={sms}><Icon name="letter" size={16} /> Text START</a> : <span className="cta small cta-off">Soon</span>}
       </header>
 
       {call && !open && (
@@ -193,30 +195,19 @@ export default function GameWorld({ sms }: { sms: string | null }) {
       {hover && !open && <div className="hover-tag" style={{ left: hover.x, top: hover.y }}>{hover.label}</div>}
 
       <nav className="hud-bottom">
-        <button className={space === "home" ? "on" : ""} onClick={() => travel("home")}>🛏️ My room</button>
-        <button className={space === "tavern" ? "on" : ""} onClick={() => travel("tavern")}>🍺 Tavern</button>
-        <button className={space === "square" ? "on" : ""} onClick={() => travel("square")}>🏘️ Hearthmoor</button>
-        <button onClick={() => setOpen("keeper")}>🏮 Story</button>
-        <button onClick={() => setOpen("guide")}>📜 Guide</button>
+        <button className={space === "home" ? "on" : ""} onClick={() => travel("home")}><Icon name="bed" size={16} /> My room</button>
+        <button className={space === "tavern" ? "on" : ""} onClick={() => travel("tavern")}><Icon name="mug" size={16} /> Tavern</button>
+        <button className={space === "square" ? "on" : ""} onClick={() => travel("square")}><Icon name="house" size={16} /> Hearthmoor</button>
+        <button onClick={() => setOpen("keeper")}><Icon name="lantern" size={16} /> Story</button>
+        <button onClick={() => setOpen("guide")}><Icon name="scroll" size={16} /> Guide</button>
       </nav>
       <p className="hud-hint">Tap the floor to walk · tap people and things</p>
 
       {picking && (
-        <div className="overlay">
-          <div className="look-pick">
-            <p className="kicker">{profile ? "The mirror" : "You wake in your room upstairs"}</p>
-            <h2>Choose your look</h2>
-            <p className="sub">This is how you appear in the realm.{profile ? ' To keep it on your page, text "look 1" or "look 2" to the line.' : " You can change it at the wardrobe any time."}</p>
-            <div className="looks">
-              {(["hero_m", "hero_f"] as HeroKind[]).map((k, i) => (
-                <button key={k} className={hero === k ? "look on" : "look"} onClick={() => pickLook(k)}>
-                  <img src={`/art/look-${i + 1}.webp`} alt={i ? "A ranger with a red ribbon and ponytail" : "A wayfarer with a red headband"} />
-                  <span>{i ? "Red ribbon" : "Red headband"}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        <CharacterCreate
+          initial={(() => { try { return JSON.parse(localStorage.getItem("lrpg-style") || "null"); } catch { return null; } })()}
+          onDone={(s) => { try { localStorage.setItem("lrpg-style", JSON.stringify(s)); } catch {} pickLook(s.race === "elf" || (s.race === "human" && s.body === 1) ? "hero_f" : "hero_m"); }}
+        />
       )}
       {fade && <div className="door-fade"><span>{fade}</span></div>}
       {open && <Panel id={open} sms={sms} hero={profile} look={hero} onClose={close} onOpen={(id) => { if (id === "board" || id === "gate") mark(id); setOpen(id); }} />}
@@ -230,7 +221,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
           ]}
           end={
             <>
-              {sms ? <a className="cta" href={sms} onClick={() => mark("start")}>💬 Text START</a> : null}
+              {sms ? <a className="cta" href={sms} onClick={() => mark("start")}><Icon name="letter" size={18} /> Text START</a> : null}
               <button className="link-btn" onClick={() => { setFinale(false); mark("start"); }}>Keep exploring</button>
             </>
           }

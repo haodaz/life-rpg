@@ -38,7 +38,7 @@ async function takeLastState(playerKey: string) {
   const p = await getStore().get<Player>(`player:${playerKey}`);
   if (!p) return null;
   const level = levelFromXp(p.xp);
-  return { level, title: title(level), xp: p.xp, streak: p.streak, slain: p.slain, board: p.monsters.map((m) => `${m.emoji} ${m.name} Lv${m.level}`) };
+  return { level, title: title(level), xp: p.xp, streak: p.streak, slain: p.slain, board: p.monsters.map((m) => `${m.name} Lv${m.level}`) };
 }
 
 export async function GET() {

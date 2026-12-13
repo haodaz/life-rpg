@@ -5,6 +5,8 @@ import { notFound } from "next/navigation";
 import { heroByToken } from "@/lib/game";
 import { GEAR, ITEMS, SLOTS, stats, title, worn, xpIntoLevel, type Slot } from "@/lib/engine";
 import { REGIONS, art, hearthlight, heroArt, monsterArt, monsterLine } from "@/lib/world";
+import Icon from "@/app/components/Icon";
+import { ITEM_ICON, SLOT_ICON } from "@/lib/icons";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your realm · Life RPG", robots: { index: false, follow: false } };
@@ -82,7 +84,7 @@ export default async function HeroPage({ params }: { params: Promise<{ token: st
               const g = id ? GEAR[id] : undefined;
               return (
                 <div key={s} className={g ? "slot on" : "slot"}>
-                  <div className="slot-icon">{g ? g.emoji : "·"}</div>
+                  <div className="slot-icon"><Icon name={SLOT_ICON[s]} size={26} /></div>
                   <div className="slot-name">{g ? g.name : SLOT_LABEL[s]}</div>
                   <div className="slot-bonus">{g ? `${g.stat.toUpperCase()} +${g.bonus}` : "empty"}</div>
                 </div>
@@ -100,7 +102,7 @@ export default async function HeroPage({ params }: { params: Promise<{ token: st
           {p.monsters.map((m) => (
             <div key={m.id} className="monster">
               <img src={art(monsterArt(m.name))} alt={m.name} />
-              <div className="monster-name">{m.emoji} {m.name}</div>
+              <div className="monster-name">{m.name}</div>
               <div className="monster-task">“{m.task}”</div>
               <div className="pips">{Array.from({ length: Math.max(m.level, 5) }, (_, i) => <i key={i} className={i < m.level ? "on" : ""} />)}</div>
               <div className="monster-line">{monsterLine(m)}</div>
@@ -115,13 +117,13 @@ export default async function HeroPage({ params }: { params: Promise<{ token: st
         {traps.length > 0 && (
           <div className="traps">
             <h3>Traps set</h3>
-            {traps.map((r) => <div key={r.id}>🪤 {r.kind === "focus" ? "Focus Potion" : r.label} · {new Date(r.at).toLocaleString("en-US", { timeZone: p.tz, weekday: "short", hour: "numeric", minute: "2-digit" })}</div>)}
+            {traps.map((r) => <div key={r.id} className="icon-row"><Icon name={r.kind === "focus" ? "potion" : "trap"} size={15} /> {r.kind === "focus" ? "Focus Potion" : r.label} · {new Date(r.at).toLocaleString("en-US", { timeZone: p.tz, weekday: "short", hour: "numeric", minute: "2-digit" })}</div>)}
           </div>
         )}
         {bag.length > 0 && (
           <div className="traps">
             <h3>Pack</h3>
-            {bag.map((it) => <div key={it.id}>{it.emoji} {it.name} ×{p.bag![it.id]}</div>)}
+            {bag.map((it) => <div key={it.id} className="icon-row"><Icon name={ITEM_ICON[it.id] ?? "pouch"} size={15} /> {it.name} ×{p.bag![it.id]}</div>)}
           </div>
         )}
       </section>
@@ -147,7 +149,7 @@ export default async function HeroPage({ params }: { params: Promise<{ token: st
 
       <footer className="realm-foot">
         <p>This page only shows your realm. To change it, finish something real and text the line.</p>
-        {number ? <a className="cta" href={`sms:${number}?&body=status`}>💬 Text the line</a> : null}
+        {number ? <a className="cta" href={`sms:${number}?&body=status`}><Icon name="letter" size={16} /> Text the line</a> : null}
       </footer>
     </main>
   );

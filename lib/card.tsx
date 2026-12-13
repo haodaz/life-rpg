@@ -1,6 +1,21 @@
 // Renders a retro RPG card (PNG) for a reply, on light parchment: battle scenes, the tavern menu, the character sheet.
 import { ImageResponse } from "next/og";
-import type { Card, CardMonster } from "./engine";
+import type { Card, CardMonster, Slot } from "./engine";
+import { ICONS, SLOT_ICON, type IconName } from "./icons";
+import { KIND_ART, monsterArt } from "./world";
+
+// Pictures on the card come from the site itself (monster art, the hero's face); no emoji.
+const BASE = (process.env.PUBLIC_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000")).replace(/\/$/, "");
+const monsterSrc = (m: CardMonster) => `${BASE}/art/${(m.kind && KIND_ART[m.kind]) || monsterArt(m.name)}.jpg`;
+const faceSrc = (look?: string) => `${BASE}/art/look-${look === "hero_f" ? 2 : 1}-face.png`;
+
+function Ico({ name, size, color }: { name: IconName; size: number; color: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.1} strokeLinecap="round" strokeLinejoin="round">
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
 
 const W = 900;
 const H = 600;
@@ -58,7 +73,7 @@ function Monster({ m, wide }: { m: CardMonster; wide: boolean }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: wide ? 380 : 190, opacity: m.dead ? 0.45 : 1 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: wide ? 210 : 140, height: wide ? 210 : 140, borderRadius: 999, background: GLOW }}>
-        <div style={{ display: "flex", fontSize: wide ? 130 : 84, lineHeight: 1, filter: m.dead ? "grayscale(1)" : "none" }}>{m.emoji}</div>
+        <img src={monsterSrc(m)} width={wide ? 180 : 120} height={wide ? 180 : 120} style={{ borderRadius: 999, border: `5px solid ${LINE}`, objectFit: "cover" }} />
       </div>
       <div style={{ display: "flex", fontSize: wide ? 18 : 12, marginTop: 14, textAlign: "center", lineHeight: 1.5, justifyContent: "center" }}>{name}</div>
       <div style={{ display: "flex", fontSize: wide ? 16 : 12, marginTop: 8, color: m.dead ? RED : GOLD }}>{m.dead ? "DEFEATED" : `LV ${m.level}`}</div>
@@ -101,7 +116,7 @@ function Portrait({ card, size = 170 }: { card: Card; size?: number }) {
   return (
     <div style={win({ flexDirection: "column", alignItems: "center", justifyContent: "center", width: 300, background: WIN2, padding: 16 })}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: size, height: size, borderRadius: 999, background: GLOW }}>
-        <div style={{ display: "flex", fontSize: Math.round(size * 0.6), lineHeight: 1 }}>🧝</div>
+        <img src={faceSrc(h.look)} width={Math.round(size * 0.86)} height={Math.round(size * 0.86)} style={{ borderRadius: 999, border: `5px solid ${LINE}` }} />
       </div>
       <div style={{ display: "flex", fontSize: 16, marginTop: 14 }}>{heroName(card)}</div>
       <div style={{ display: "flex", fontSize: 13, marginTop: 10, color: DIM }}>{`LV ${h.level} ${h.title.toUpperCase()}`}</div>
@@ -121,14 +136,14 @@ function GearRow({ gear }: { gear: string[] }) {
     <div style={{ display: "flex", gap: 6, marginTop: 14 }}>
       {Array.from({ length: 5 }, (_, i) => (
         <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, background: gear[i] ? WIN : "transparent", border: `3px ${gear[i] ? "solid" : "dashed"} ${gear[i] ? LINE : DIM}`, borderRadius: 6 }}>
-          {gear[i] ? <div style={{ display: "flex", fontSize: 24, lineHeight: 1 }}>{gear[i]}</div> : null}
+          {gear[i] && SLOT_ICON[gear[i] as Slot] ? <Ico name={SLOT_ICON[gear[i] as Slot]} size={26} color={GOLD} /> : null}
         </div>
       ))}
     </div>
   );
 }
 
-const MENU_ICONS = ["⚔️", "📜", "🧙", "🎒", "🪤", "📖", "🌐"];
+const MENU_ICONS: IconName[] = ["sword", "scroll", "pouch", "pack", "trap", "book", "globe"];
 
 /** The tavern menu: hero portrait on the left, a command window with a cursor on the right. */
 function MenuView({ card }: { card: Card }) {
@@ -141,7 +156,7 @@ function MenuView({ card }: { card: Card }) {
             <div key={i} style={{ display: "flex", alignItems: "center", height: 46 }}>
               <div style={{ display: "flex", width: 30, fontSize: 18, color: RED }}>{i === 0 ? "▶" : ""}</div>
               <div style={{ display: "flex", width: 34, fontSize: 18, color: i === 0 ? RED : DIM }}>{`${i + 1}`}</div>
-              <div style={{ display: "flex", width: 44, fontSize: 26, lineHeight: 1 }}>{MENU_ICONS[i] ?? ""}</div>
+              <div style={{ display: "flex", width: 44, alignItems: "center" }}>{MENU_ICONS[i] ? <Ico name={MENU_ICONS[i]} size={26} color={i === 0 ? RED : GOLD} /> : null}</div>
               <div style={{ display: "flex", fontSize: 17, color: i === 0 ? RED : INK }}>{ascii(l, "")}</div>
             </div>
           ))}
@@ -202,7 +217,6 @@ export async function renderCard(card: Card): Promise<Buffer> {
   const img = new ImageResponse(<CardView card={card} />, {
     width: W,
     height: H,
-    emoji: "twemoji",
     fonts: [{ name: "Pixel", data: font, weight: 400, style: "normal" }],
   });
   return Buffer.from(await img.arrayBuffer());
