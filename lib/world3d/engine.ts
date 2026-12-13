@@ -938,9 +938,15 @@ export class World {
     // The camera follows the hero, closer than the whole room (more on narrow screens).
     this.follow = true;
     if (this.follow) {
-      const zoomIn = aspect < 0.9 ? 1.45 : 1.25;
-      const fit = Math.max(bw / 2, (bh / 2) * aspect); // half-width that would fit the whole space
-      this.half = { hw: fit / zoomIn, hh: fit / zoomIn / aspect };
+      if (aspect < 0.9) {
+        // Portrait phones: frame by height so the room fills the screen top to bottom (the camera follows the hero
+        // sideways), instead of fitting the full width and leaving the room small in a sea of sky.
+        const hh2 = Math.max((bh / 2) * 0.56, (bw / 2) / 2.6 / aspect);
+        this.half = { hw: hh2 * aspect, hh: hh2 };
+      } else {
+        const fit = Math.max(bw / 2, (bh / 2) * aspect); // half-width that would fit the whole space
+        this.half = { hw: fit / 1.25, hh: fit / 1.25 / aspect };
+      }
       const hp = this.hero?.mesh.position;
       if (hp) this.camAt.set(hp.x, 0.9, hp.z);
       this.aim(true);
@@ -1098,7 +1104,9 @@ export class World {
     this.camera.position.copy(this.camAt).addScaledVector(off, 30);
     this.camera.lookAt(this.camAt);
     this.camera.left = -this.half.hw; this.camera.right = this.half.hw;
-    this.camera.top = this.half.hh; this.camera.bottom = -this.half.hh;
+    // portrait: the HUD covers the top, so the hero sits a little below centre and the room fills the lower screen
+    const sh = this.half.hw < this.half.hh ? this.half.hh * 0.14 : 0;
+    this.camera.top = this.half.hh + sh; this.camera.bottom = -this.half.hh + sh;
     this.camera.updateProjectionMatrix();
   }
 

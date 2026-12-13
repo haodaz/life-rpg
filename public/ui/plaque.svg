@@ -1,8 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40" viewBox="0 0 120 40">
-  <!-- title plaque, 9-slice (slice 20): notched wooden ends, gold inner line -->
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60">
+  <!-- title plaque, 9-slice (slice 20): notched wooden ends, gold inner line. 60 high so the middle band
+       (y 20..40) is solid parchment and the plaque stays filled at any height. -->
   <defs><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7e7c2"/><stop offset="1" stop-color="#e7cf9c"/></linearGradient></defs>
-  <path d="M10 2 H110 L118 20 L110 38 H10 L2 20 Z" fill="#4a2e1a"/>
-  <path d="M12 5 H108 L114.5 20 L108 35 H12 L5.5 20 Z" fill="#a8743f"/>
-  <path d="M14 8 H106 L111 20 L106 32 H14 L9 20 Z" fill="url(#p)"/>
-  <path d="M16 10 H104 L108 20 L104 30 H16 L12 20 Z" fill="none" stroke="#c9952f" stroke-width="1"/>
+  <path d="M10 2 H110 L118 16 V44 L110 58 H10 L2 44 V16 Z" fill="#4a2e1a"/>
+  <path d="M12 5 H108 L114.5 17 V43 L108 55 H12 L5.5 43 V17 Z" fill="#a8743f"/>
+  <path d="M14 8 H106 L111 18 V42 L106 52 H14 L9 42 V18 Z" fill="url(#p)"/>
+  <path d="M16 10 H104 L108 19 V41 L104 50 H16 L12 41 V19 Z" fill="none" stroke="#c9952f" stroke-width="1"/>
 </svg>
