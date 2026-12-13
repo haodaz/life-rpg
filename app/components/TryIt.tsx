@@ -9,7 +9,7 @@ function newSession() {
   return "web-" + Math.random().toString(36).slice(2, 10);
 }
 
-export default function TryIt() {
+export default function TryIt({ sms }: { sms?: string | null } = {}) {
   const [session, setSession] = useState("");
   const [thread, setThread] = useState<Bubble[]>([]);
   const [text, setText] = useState("");
@@ -74,6 +74,12 @@ export default function TryIt() {
           </div>
         ))}
         {busy && <div className="bubble them typing">•••</div>}
+        {thread.length > 1 && !busy && (
+          <div className="try-real">
+            Practice only, not saved. To make these your real quests, text them to the line.
+            {sms ? <a className="cta small" href={sms}>💬 Text START</a> : null}
+          </div>
+        )}
       </div>
       <div className="chips">
         {CHIPS.map((c) => <button key={c} onClick={() => send(c)} disabled={busy}>{c}</button>)}

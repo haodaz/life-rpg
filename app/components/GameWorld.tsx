@@ -185,7 +185,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
       )}
       {nudge && !open && !picking && (
         <div className="nudge">
-          <span>Want to jump straight in? Type today&apos;s to-dos and watch them become monsters.</span>
+          <span>Your real chores join the game when you text them to the line. Try a practice duel here first?</span>
           <button className="go" onClick={() => { setNudge(false); setOpen("table"); }}>Try a quest now ▸</button>
           <button className="skip" onClick={() => setNudge(false)}>Explore first</button>
         </div>

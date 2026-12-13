@@ -193,8 +193,14 @@ function Body({ id, sms, hero }: { id: string; sms: string | null; hero: PublicH
         <>
           <p className="kicker">Practice table</p>
           <h2>Try a duel here</h2>
-          <p className="sub">The same brain the iMessage line uses, through <code>POST /api/brain</code>. The real game lives in your Messages.</p>
-          <TryIt />
+          {/* Reviewer note (@danabuilds): "do I need to text my chores to get it in the game?" Yes; say so plainly. */}
+          <ol className="how-real">
+            <li><b>Text your chores</b> to the line from your phone. That is how they enter your game.</li>
+            <li>Each one becomes a <b>monster</b>; the line reminds you when it&apos;s time.</li>
+            <li>Do it for real, text <b>&quot;laundry done&quot;</b>: XP, loot, and trophies in your room here.</li>
+          </ol>
+          <p className="sub">This table is practice: same brain as the line (<code>POST /api/brain</code>), but nothing here is saved to your hero.</p>
+          <TryIt sms={sms} />
         </>
       );
     case "gate":

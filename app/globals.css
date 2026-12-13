@@ -316,3 +316,6 @@ img { max-width: 100%; display: block; }
 .nudge .go { border: 0; background: var(--gold); color: #fff; font: inherit; font-weight: 800; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
 .nudge .skip { border: 0; background: none; color: var(--sub); font: inherit; text-decoration: underline; cursor: pointer; }
 @media (max-width: 760px) { .try-now { font-size: 12px; padding: 6px 10px; } }
+
+.how-real { margin: 6px 0 10px; padding-left: 22px; display: grid; gap: 4px; font-size: 14px; line-height: 1.45; }
+.try-real { margin: 8px 0 2px; padding: 8px 10px; border: 2px dashed var(--soft); border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--sub); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
