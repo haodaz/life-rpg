@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { HeroKind, SpaceId, World } from "@/lib/world3d/engine";
 import Panel from "./Panel";
 import Talk from "./Talk";
-import { art, type PublicHero } from "@/lib/world";
+import { art, lookPortrait, type PublicHero } from "@/lib/world";
 
 type StepId = "downstairs" | "keeper" | "board" | "gate" | "start";
 const STEPS: { id: StepId; text: string; where: SpaceId }[] = [
@@ -219,14 +219,14 @@ export default function GameWorld({ sms }: { sms: string | null }) {
         </div>
       )}
       {fade && <div className="door-fade"><span>{fade}</span></div>}
-      {open && <Panel id={open} sms={sms} hero={profile} onClose={close} onOpen={(id) => { if (id === "board" || id === "gate") mark(id); setOpen(id); }} />}
+      {open && <Panel id={open} sms={sms} hero={profile} look={hero} onClose={close} onOpen={(id) => { if (id === "board" || id === "gate") mark(id); setOpen(id); }} />}
       {finale && (
         <Talk
           bg={art("region-1")}
           onClose={() => { setFinale(false); mark("start"); }}
           lines={[
-            { who: "Your hero", color: "#b0322a", text: "That's the realm. The monsters, though, live in your world: the laundry, the form, the call you keep putting off." },
-            { who: "Your hero", color: "#b0322a", art: art("hero-phone"), text: "Here. Text START, tell me today's quests, and I'll be with you until every one of them falls." },
+            { who: "Your hero", color: "#b0322a", portrait: lookPortrait(hero), text: "That's the realm. The monsters, though, live in your world: the laundry, the form, the call you keep putting off." },
+            { who: "Your hero", color: "#b0322a", portrait: lookPortrait(hero), text: "Here. Text START, tell me today's quests, and I'll be with you until every one of them falls." },
           ]}
           end={
             <>

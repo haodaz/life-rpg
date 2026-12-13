@@ -56,6 +56,9 @@ export const PROLOGUE: { who: "keeper" | "hero"; text: string }[] = [
   { who: "hero", text: "It's your phone. Text the line, and your first quest begins." },
 ];
 
+/** The full-figure portrait of the look the player chose (reviewer note: the hero scene must match your pick). */
+export const lookPortrait = (look?: "hero_m" | "hero_f" | null) => (look === "hero_f" ? "/art/look-2.webp" : "/art/look-1.webp");
+
 /** Art for a defeated monster kind (trophies in the hero's room). */
 export const KIND_ART: Record<string, string> = {
   hydra: "monster-hydra", spirit: "monster-spirit", golem: "monster-golem", dragon: "monster-dragon", mimic: "monster-mimic",

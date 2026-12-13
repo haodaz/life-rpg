@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { BESTIARY } from "@/lib/bestiary";
 import { GEAR, ITEMS } from "@/lib/engine";
-import { KIND_ART, PROLOGUE, REGIONS, art, monsterArt, type PublicHero } from "@/lib/world";
+import { KIND_ART, PROLOGUE, REGIONS, art, lookPortrait, monsterArt, type PublicHero } from "@/lib/world";
 import TryIt from "./TryIt";
 import LiveTurns from "./LiveTurns";
 import Talk, { type TalkLine } from "./Talk";
@@ -54,8 +54,8 @@ const NPCS: Record<string, { who: string; portrait: string; color: string; bg: s
 const MONSTERS = BESTIARY.filter((e, i, a) => a.findIndex((x) => x.name === e.name) === i);
 const HEROES = [["hero-1", "Wanderer", 1], ["hero-2", "Squire", 3], ["hero-3", "Knight", 5], ["hero-4", "Champion", 8], ["hero-5", "Legend", 12]] as const;
 
-export default function Panel({ id, sms, hero, onClose, onOpen }: { id: string; sms: string | null; hero?: PublicHero | null; onClose: () => void; onOpen: (id: string) => void }) {
-  if (id === "keeper") return <KeeperTalk sms={sms} onClose={onClose} />;
+export default function Panel({ id, sms, hero, look, onClose, onOpen }: { id: string; sms: string | null; hero?: PublicHero | null; look?: "hero_m" | "hero_f"; onClose: () => void; onOpen: (id: string) => void }) {
+  if (id === "keeper") return <KeeperTalk sms={sms} look={look} onClose={onClose} />;
   if (id === "merchant-talk") return <MerchantTalk onClose={onClose} onOpen={onOpen} />;
   const npc = NPCS[id];
   if (npc) {
@@ -73,7 +73,7 @@ export default function Panel({ id, sms, hero, onClose, onOpen }: { id: string; 
     <div className="overlay" onClick={onClose}>
       <div className={`sheet-panel ${id}`} onClick={(e) => e.stopPropagation()}>
         <button className="x" onClick={onClose} aria-label="Close">✕</button>
-        <Body id={id} sms={sms} hero={hero ?? null} />
+        <Body id={id} sms={sms} hero={hero ?? null} onOpen={onOpen} />
       </div>
     </div>
   );
@@ -82,7 +82,7 @@ export default function Panel({ id, sms, hero, onClose, onOpen }: { id: string; 
 const SAMPLE_TROPHIES: Record<string, number> = { golem: 3, spirit: 2, hydra: 1, kraken: 1, elemental: 2 };
 const KIND_NAME: Record<string, string> = Object.fromEntries(BESTIARY.map((e) => [e.kind, e.name.replace(/^Tax |^Paperwork /, "")]));
 
-function Body({ id, sms, hero }: { id: string; sms: string | null; hero: PublicHero | null }) {
+function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero: PublicHero | null; onOpen: (id: string) => void }) {
   const sampleNote = hero ? null : <p className="sub">This is a sample room. Text <b>&quot;profile&quot;</b> to the line and your link opens your own room, with your real trophies.</p>;
   switch (id) {
     case "trophies": {
@@ -161,7 +161,11 @@ function Body({ id, sms, hero }: { id: string; sms: string | null; hero: PublicH
             <li><b>&quot;hit tax&quot;</b> cuts one head off. <b>&quot;laundry done&quot;</b> strikes it down. Skip one and it grows overnight.</li>
             <li><b>Talk normally</b>, in English or <b>中文</b>. An open model on Nebius reads messy lists and questions; a question never becomes a monster.</li>
           </ul>
-          {sms ? <a className="cta" href={sms}>💬 Take the first quest</a> : null}
+          {/* Reviewer note (@arabella): let me turn my own to-do into a monster right here. */}
+          <div className="board-try">
+            <button className="cta" onClick={() => onOpen("table")}>⚔️ Try it here with your own to-do</button>
+            {sms ? <a className="cta small" href={sms}>💬 Take the first quest by text</a> : null}
+          </div>
         </>
       );
     case "merchant":
@@ -269,10 +273,10 @@ function Body({ id, sms, hero }: { id: string; sms: string | null; hero: PublicH
 }
 
 /** The Keeper explains the bargain; the last beat turns the scene and your hero holds the phone out to you. */
-function KeeperTalk({ sms, onClose }: { sms: string | null; onClose: () => void }) {
+function KeeperTalk({ sms, look, onClose }: { sms: string | null; look?: "hero_m" | "hero_f"; onClose: () => void }) {
   const lines: TalkLine[] = PROLOGUE.map((l) =>
     l.who === "hero"
-      ? { who: "Your hero", text: l.text, art: art("hero-phone"), color: "#b0322a" }
+      ? { who: "Your hero", text: l.text, portrait: lookPortrait(look), color: "#b0322a" }
       : { who: "The Keeper", text: l.text, portrait: "/art/keeper-full.webp", color: "#7d9c6c" },
   );
   return (
