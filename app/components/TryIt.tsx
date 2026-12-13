@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 
-type Bubble = { me?: boolean; text: string; img?: string };
+type Bubble = { me?: boolean; text: string; img?: string; trace?: string };
 
 const CHIPS = ["menu", "laundry at 7pm, tax form, call mom", "yes", "laundry done", "hit tax", "can I change the language?", "晚上8点洗碗，交论文"];
 
@@ -57,7 +57,10 @@ export default function TryIt({ sms }: { sms?: string | null } = {}) {
           } catch { return { text: x.text }; }
         }),
       );
-      setThread((t) => [...t, ...(replies.length ? replies : [{ text: j.error || "(no reply)" }])]);
+      // a trace under the answer: which brain answered and how fast (the model only runs when the rules need it)
+      const tn = j.turns?.[0];
+      const trace = tn ? (tn.model ? `${tn.modelName} · ${tn.provider} · ${(tn.ms / 1000).toFixed(1)} s` : `Rules engine · ${tn.ms} ms · no model call needed`) : undefined;
+      setThread((t) => [...t, ...(replies.length ? replies : [{ text: j.error || "(no reply)" }]), ...(trace ? [{ text: "", trace }] : [])]);
     } catch {
       setThread((t) => [...t, { text: "Connection lost. Try again." }]);
     } finally {
@@ -77,6 +80,7 @@ export default function TryIt({ sms }: { sms?: string | null } = {}) {
       <div className="thread try-thread" ref={box}>
         {thread.length === 0 && <div className="empty">Type START, or tap a line below.</div>}
         {thread.map((b, i) => (
+          b.trace ? <div key={i} className="try-trace"><Icon name="flame" size={11} /> {b.trace}</div> :
           <div key={i} className={b.me ? "bubble me" : "bubble them"}>
             {b.img && <img className="card-img" src={b.img} alt="Battle card" />}
             {b.text}

@@ -2,6 +2,7 @@
 // their board, ending with one tiny next step. Encouragement, not therapy: a message that sounds like a crisis
 // gets a fixed, careful reply pointing to real people, never a model's improvisation.
 import type { Player } from "./engine";
+import { llm } from "./llm";
 
 const CRISIS = /\b(kill myself|killing myself|suicid\w*|end my life|want to die|don'?t want to (be alive|live)|self[- ]?harm|hurt myself|cut myself)\b|自杀|不想活|想死|轻生|伤害自己|割腕|活不下去/i;
 
@@ -24,7 +25,7 @@ const SYSTEM =
 
 /** A few warm lines from the Keeper, or null if the model is unavailable (the caller has a fallback). */
 export async function keeperCounsel(text: string, p: Player, timeoutMs = 6000): Promise<string | null> {
-  const base = process.env.LLM_BASE_URL, key = process.env.LLM_API_KEY, model = process.env.LLM_MODEL;
+  const { base, key, model } = llm();
   if (!base || !key || !model) return null;
   const zh = /[㐀-鿿]/.test(text) || p.lang === "zh";
   const board = p.monsters.slice(0, 6).map((m) => `${m.task} (level ${m.level})`).join("; ") || "(empty)";

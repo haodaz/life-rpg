@@ -1,6 +1,7 @@
 // Big monsters get "heads": three small, concrete steps. An open model writes them when configured;
 // otherwise a hand-written plan per monster kind. Either way the reply never waits more than a few seconds.
 import type { Kind } from "./bestiary";
+import { llm } from "./llm";
 
 const PLANS: Partial<Record<Kind, string[]>> & { tax: string[]; shade: string[] } = {
   tax: ["Find last year's return", "Gather this year's forms (W-2, 1099s)", "Fill in page one, nothing more"],
@@ -39,9 +40,7 @@ export function templateSteps(task: string, kind: Kind, lang: "en" | "zh" = "en"
 /** Ask an OpenAI-compatible endpoint (Fireworks, Nebius, OpenAI…) for 3 steps. Null on any failure. */
 export async function modelSteps(task: string, timeoutMs = 5000, lang?: "en" | "zh"): Promise<string[] | null> {
   const language = lang === "zh" || /[\u3400-\u9fff]/.test(task) ? "Simplified Chinese" : "English";
-  const base = process.env.LLM_BASE_URL;
-  const key = process.env.LLM_API_KEY;
-  const model = process.env.LLM_MODEL;
+  const { base, key, model } = llm();
   if (!base || !key || !model) return null;
   try {
     const r = await fetch(base.replace(/\/$/, "") + "/chat/completions", {

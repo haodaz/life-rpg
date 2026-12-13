@@ -27,6 +27,7 @@ A one-time $3 full version (Stripe payment link on the merchant's page; the rece
 
 - `app/api/linq` receives Linq webhooks (Standard Webhooks signature check, 300 s replay guard, dedupe), answers in about 0.1 s, then sends the reply and a battle card image.
 - `lib/engine.ts` is the game: pure, synchronous, tested. English and 中文.
+- `lib/llm.ts` points every model call at Nebius Token Factory (`https://api.tokenfactory.nebius.com/v1`, model `Qwen/Qwen3-30B-A3B-Instruct-2507`); only the key comes from the environment (`LLM_API_KEY`). The practice table on the site shows a trace under each answer: the model name, Nebius Token Factory and the latency, or "Rules engine" when no model call was needed.
 - `lib/understand.ts` asks an open model on Nebius (Qwen3-30B-A3B) what a messy message means: new to-dos, a finished task, a command, or a question. A question never becomes a monster. Rules are the fallback.
 - `lib/steps.ts` has the same model write three first steps for big tasks; hand-written plans otherwise.
 - `app/api/tick` springs reminder traps and sends an 8 AM report, only to players who texted first.

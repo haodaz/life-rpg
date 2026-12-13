@@ -1,5 +1,6 @@
 // Same game brain as the iMessage line, open to judges. Each `session` is its own sandbox hero.
 import { takeTurn } from "@/lib/game";
+import { modelLabel } from "@/lib/llm";
 import { allow, callerOf } from "@/lib/ratelimit";
 import { hashHandle } from "@/lib/privacy";
 import { getStore } from "@/lib/store";
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
   const turns = [];
   for (const m of messages.slice(0, 10)) {
     const t = await takeTurn({ playerKey, text: m, mirror: "brain-turns", tz: typeof body.tz === "string" ? body.tz.slice(0, 64) : undefined });
-    turns.push({ in: m, replies: t.replies, intent: t.intent, ms: t.ms, model: t.model });
+    turns.push({ in: m, replies: t.replies, intent: t.intent, ms: t.ms, model: t.model, ...(t.model ? { modelName: modelLabel().model, provider: modelLabel().provider } : {}) });
   }
   const last = await takeLastState(playerKey);
   return Response.json({ session, turns, hero: last }, { headers: CORS });

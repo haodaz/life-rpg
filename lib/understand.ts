@@ -1,6 +1,7 @@
 // The model reads messages the rules are unsure about (free-form to-dos, questions, any language)
 // and says what the player meant. The engine then plays that move. Rules stay the fallback.
 import type { Lang, Parsed, Player } from "./engine";
+import { llm } from "./llm";
 
 const SYSTEM = `You read one text message sent to "Life RPG", an iMessage game where a player's real to-dos become monsters.
 Decide what the player means and reply with ONLY one JSON object, no prose:
@@ -16,9 +17,7 @@ Game features, for answering questions: to-dos become monsters with levels; big 
 export type Understood = { intent: Parsed; answer?: string } | null;
 
 export async function understand(text: string, p: Player | null, timeoutMs = 3500): Promise<Understood> {
-  const base = process.env.LLM_BASE_URL;
-  const key = process.env.LLM_API_KEY;
-  const model = process.env.LLM_MODEL;
+  const { base, key, model } = llm();
   if (!base || !key || !model) return null;
   const lang: Lang = p?.lang ?? "en";
   const board = (p?.monsters ?? []).map((m, i) => `${i + 1}. ${m.task}`).join("; ") || "(empty)";
