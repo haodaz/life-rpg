@@ -248,7 +248,8 @@ export function bar(filled: number, total: number, on = "▰", off = "▱"): str
   return on.repeat(f) + off.repeat(Math.max(0, total - f));
 }
 
-export const banner = (s: string) => `━━ ${s} ━━`;
+// a plain capital heading: rule characters around it wrapped into broken lines on narrow phones
+export const banner = (s: string) => s;
 
 /** A monster's name in the player's language. */
 const mn = (p: Player, m: Monster) => (isZh(p) && m.zh ? m.zh : m.name);
@@ -460,7 +461,7 @@ export function isQuestion(text: string): boolean {
 }
 
 export type Parsed =
-  | { t: "stop" } | { t: "start" } | { t: "help" } | { t: "status" } | { t: "yes" } | { t: "no" }
+  | { t: "stop" } | { t: "start"; style?: HeroStyle | null } | { t: "help" } | { t: "status" } | { t: "yes" } | { t: "no" }
   | { t: "tz"; zone: string | null }
   | { t: "heads"; target: string | null }
   | { t: "act"; action: "done" | "hit" | "skip"; target: string | null }
@@ -479,6 +480,9 @@ function parse(raw: string): Parsed {
   const text = raw.trim();
   const l = text.toLowerCase().replace(/[!.?！。？~～]+$/, "").trim();
   if (isStop(text)) return { t: "stop" };
+  // "START look elf wheat plum midnight": the web's Text START button carries the hero made in the mirror
+  const sl = l.match(/^(?:start|开始)[\s·,:|\-]+look\s+([a-z][a-z\s-]{2,80})$/);
+  if (sl) return { t: "start", style: parseLook(sl[1]) };
   if (["start", "begin", "play", "hi", "hello", "hey", "yo", "new game", "开始", "你好", "嗨", "哈喽", "开始游戏"].includes(l)) return { t: "start" };
   if (["help", "?", "？", "commands", "how", "how to play", "帮助", "怎么玩", "玩法", "指南", "战斗指南"].includes(l)) return { t: "help" };
   if (["status", "stats", "me", "hero", "monsters", "状态", "英雄", "英雄状态", "我的状态", "怪物"].includes(l)) return { t: "status" };
@@ -645,6 +649,12 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
 
   const dawn = rollover(p, ctx);
   if (dawn) replies.push({ text: dawn });
+
+  // the look made on the web arrives with START: wear it (colours always; the people only if not chosen yet)
+  if (parsed.t === "start" && parsed.style && (!p.style || p.style.race === parsed.style.race)) {
+    p.style = parsed.style;
+    p.look = sheetOf(parsed.style);
+  }
 
   if (isNew && parsed.t !== "todos" && parsed.t !== "lang" && parsed.t !== "name") {
     replies.push({

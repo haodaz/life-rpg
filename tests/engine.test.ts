@@ -24,6 +24,14 @@ describe("life rpg engine", () => {
     expect(out[0][0]).toContain("you are the hero");
   });
 
+  it("wears the look the web sends with START, but keeps the people already chosen", () => {
+    let o = play(null, "web", "START look elf wheat plum midnight", at(DAY1));
+    expect(o.player.style?.race).toBe("elf");
+    expect(o.replies[0].card?.hero.style?.race).toBe("elf");
+    o = play(o.player, "web", "START look human chestnut forest crimson", at(DAY1));
+    expect(o.player.style?.race).toBe("elf");
+  });
+
   it("turns to-dos into monsters", () => {
     const { p, out } = run([["START", at(DAY1)], ["laundry, tax form, call mom", at(DAY1)]]);
     expect(out[1][0]).toContain("Three monsters appear");
@@ -159,7 +167,7 @@ describe("life rpg engine", () => {
 
   it("shows bars in replies", () => {
     const { out } = run([["laundry", at(DAY1)], ["laundry done", at(DAY1)]]);
-    expect(out[0][0]).toContain("━━ ENCOUNTER ━━");
+    expect(out[0][0]).toContain("ENCOUNTER\n");
     expect(out[0][0]).toContain("Laundry Golem Lv2  ▰▰");
     expect(out[1][0]).toMatch(/XP ▰+▱+ 20\/50/);
   });

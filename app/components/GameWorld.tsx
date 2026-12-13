@@ -38,7 +38,11 @@ function wayTo(here: SpaceId, there: SpaceId, id: string): string {
   return "tavern"; // from the square, everything else is inside
 }
 
-export default function GameWorld({ sms }: { sms: string | null }) {
+export default function GameWorld({ sms: smsPlain }: { sms: string | null }) {
+  // the hero made in the mirror rides along with the first text ("START look elf wheat plum midnight"),
+  // so the iMessage line remembers it for this phone and every card shows that hero
+  const [lookW, setLookW] = useState<string | null>(null);
+  const sms = smsPlain && lookW ? smsPlain.replace(/body=[^&]*/, `body=${encodeURIComponent(`START look ${lookW}`)}`) : smsPlain;
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<World | null>(null);
   const [hover, setHover] = useState<{ label: string; x: number; y: number } | null>(null);
@@ -128,6 +132,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
       if (look) { w.setHero(look); setHeroKind(look); }
       // walk the world as the hero made in the mirror
       const saved = profileStyle ?? readStyle();
+      if (saved) setLookW(lookWords(saved));
       if (saved) paintStandee(saved).then((cv) => { if (alive) { w?.setHeroCanvas(cv); setHeroCv(cv); } });
       if (token || fresh) { w.go("home"); setSpace("home"); w.intro(); }
       if (!look) setPicking(true); // first visit: choose a look before anything else
@@ -251,7 +256,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
         <CharacterCreate
           raceLocked={!!readStyle() && !profile?.rebirth}
           initial={(() => { try { return JSON.parse(localStorage.getItem("lrpg-style") || "null"); } catch { return null; } })()}
-          onDone={(s) => { try { localStorage.setItem("lrpg-style", JSON.stringify(s)); } catch {} paintStandee(s).then((cv) => { world.current?.setHeroCanvas(cv); setHeroCv(cv); }); setWear(lookWords(s)); pickLook(s.race === "elf" || (s.race === "human" && s.body === 1) ? "hero_f" : "hero_m"); }}
+          onDone={(s) => { try { localStorage.setItem("lrpg-style", JSON.stringify(s)); } catch {} paintStandee(s).then((cv) => { world.current?.setHeroCanvas(cv); setHeroCv(cv); }); setWear(lookWords(s)); setLookW(lookWords(s)); pickLook(s.race === "elf" || (s.race === "human" && s.body === 1) ? "hero_f" : "hero_m"); }}
         />
       )}
       {fade && <div className="door-fade"><span>{fade}</span></div>}
