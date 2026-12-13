@@ -1,4 +1,5 @@
 "use client";
+import { Linkify } from "./Linkify";
 import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 
@@ -83,7 +84,7 @@ export default function TryIt({ sms }: { sms?: string | null } = {}) {
           b.trace ? <div key={i} className="try-trace"><Icon name="flame" size={11} /> {b.trace}</div> :
           <div key={i} className={b.me ? "bubble me" : "bubble them"}>
             {b.img && <img className="card-img" src={b.img} alt="Battle card" />}
-            {b.text}
+            {b.text ? <Linkify text={b.text} /> : null}
           </div>
         ))}
         {busy && <div className="sent-tag">Delivered <Icon name="check" size={11} stroke={2.4} /></div>}

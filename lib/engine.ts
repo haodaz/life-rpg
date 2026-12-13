@@ -254,7 +254,9 @@ export const banner = (s: string) => s;
 /** A monster's name in the player's language. */
 const mn = (p: Player, m: Monster) => (isZh(p) && m.zh ? m.zh : m.name);
 const tag = (p: Player, m: Monster) => `${mn(p, m)} Lv${m.level}`;
-const row = (p: Player, m: Monster) => `${tag(p, m)}  ${"▰".repeat(m.level)}`;
+// the to-do rides along so a playful name ("Spirit of Missing") never hides what it was ("call mom")
+const todoOf = (m: Monster) => { const t = (m.task || "").trim(); return t.length > 32 ? `${t.slice(0, 31)}…` : t; };
+const row = (p: Player, m: Monster) => `${tag(p, m)}  ${"▰".repeat(m.level)}${todoOf(m) ? ` · ${todoOf(m)}` : ""}`;
 const itemName = (p: Player, it: Item) => S(p, it.name, it.zh);
 const when = (p: Player, at: Date, now: Date) => (isZh(p) ? whenLabelZh(at, now, p.tz) : whenLabel(at, now, p.tz));
 const clk = (p: Player, at: Date) => (isZh(p) ? clockZh(at, p.tz) : clock(at, p.tz));
@@ -290,7 +292,7 @@ function sheetText(p: Player): string {
         ? `${S(p, "Wearing", "装备")}: ${on.map((g) => `${S(p, g.name, g.zh)} (${g.stat.toUpperCase()} +${g.bonus})`).join(" · ")}`
         : S(p, "No gear yet. Monsters drop it when they fall.", "还没有装备。打倒怪物时会掉落。");
     })() +
-    S(p, `\n\nText "profile" for your hero page on the web.`, "\n\n发「主页」看网页版英雄档案。") +
+    S(p, `\n\nText "profile" and I'll send the link to your hero page on the web.`, "\n\n发「主页」看网页版英雄档案。") +
     (p.name ? "" : S(p, `\n\nUnnamed. Text "name Aria" to choose your name.`, "\n\n还没有名字。发「我叫 阿瑞亚」给自己起个名字。"))
   );
 }

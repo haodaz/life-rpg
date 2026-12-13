@@ -38,6 +38,7 @@ describe("life rpg engine", () => {
     expect(out[1][0]).toContain("Laundry Golem Lv2");
     expect(out[1][0]).toContain("Tax Hydra Lv5");
     expect(out[1][0]).toContain("Spirit of Missing Lv1");
+    expect(out[1][0]).toContain("· call mom"); // the playful name never hides the to-do
     expect(p.monsters).toHaveLength(3);
   });
 

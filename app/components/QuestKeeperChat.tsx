@@ -1,6 +1,7 @@
 "use client";
 // Quest Keeper without a login: the same job the ASI:One agent does (play your message as a Life RPG turn and show a
 // quest card with a trace line), so testers can try it in any browser. The agent itself lives on Agentverse.
+import { Linkify } from "./Linkify";
 import { useEffect, useRef, useState } from "react";
 
 const ASI = "https://asi1.ai/ai/quest-keeper";
