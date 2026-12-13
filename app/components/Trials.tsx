@@ -1,12 +1,14 @@
 "use client";
-// The Ember Trials on screen: your hero (the pixel standee you made) faces a monster under the Realm Gate.
+// The Ember Trials on screen: your hero (the pixel standee you made) fights a voxel monster on a 3D stage under
+// the Realm Gate (lib/world3d/battle.ts); lunges, hits and falls play out there, the numbers float above them.
 // Six moves, one per attribute; your real attributes decide how hard each one lands. Runs per day come from
 // real wins, so the only way to get more tries is to finish something out there.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
-import { DEFAULT_STYLE, Standee, useStandee, type HeroStyle } from "./CharacterCreate";
+import { DEFAULT_STYLE, useStandee, type HeroStyle } from "./CharacterCreate";
 import { act, chargesFor, choose, FLOORS, MOVES, start, type Run, type Stats } from "@/lib/trials";
-import { KIND_ART, art } from "@/lib/world";
+import { art } from "@/lib/world";
+import type { BattleStage, StageEvent } from "@/lib/world3d/battle";
 import type { IconName } from "@/lib/icons";
 
 const MOVE_ICON: Record<string, IconName> = { str: "sword", dex: "arrow", con: "shield", int: "book", wis: "lantern", cha: "flame" };
@@ -25,8 +27,27 @@ export default function Trials({ stats, winsToday, onClose }: { stats: Stats; wi
   const hero = useStandee(style);
   const [run, setRun] = useState<Run | null>(null);
   const [left, setLeft] = useState(0);
-  const [shake, setShake] = useState<"hero" | "foe" | null>(null);
+  const [pops, setPops] = useState<{ id: number; x: number; y: number; text: string; kind: "hit" | "hurt" | "heal" | "crit" }[]>([]);
+  const stageEl = useRef<HTMLDivElement>(null);
+  const stage = useRef<BattleStage | null>(null);
+  const heroRef = useRef(hero);
+  heroRef.current = hero;
   const charges = chargesFor(winsToday);
+
+  // the 3D stage lives for as long as this screen is open
+  useEffect(() => {
+    let alive = true;
+    import("@/lib/world3d/battle").then(({ BattleStage }) => {
+      if (!alive || !stageEl.current) return;
+      stage.current = new BattleStage(stageEl.current);
+      stage.current.setHero(heroRef.current);
+      stage.current.setFoe("dragon");
+    });
+    return () => { alive = false; stage.current?.dispose(); stage.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { stage.current?.setHero(hero); }, [hero]);
+  useEffect(() => { if (run && run.state !== "won") stage.current?.setFoe(run.foe.kind); }, [run?.foe.kind, run?.floor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setLeft(Math.max(0, charges - usedToday())); }, [charges]);
   useEffect(() => {
@@ -43,12 +64,28 @@ export default function Trials({ stats, winsToday, onClose }: { stats: Stats; wi
   const move = (m: (typeof MOVES)[number]["stat"]) => {
     if (!run) return;
     const next = act(run, m);
-    setShake(next.foe.hp < run.foe.hp ? "foe" : next.hp < run.hp ? "hero" : null);
-    setTimeout(() => setShake(null), 280);
     setRun(next);
+    const st = stage.current;
+    if (!st) return;
+    const dealt = run.foe.hp - Math.max(0, next.foe.hp), taken = run.hp - next.hp;
+    const pop = (who: "hero" | "foe", text: string, kind: "hit" | "hurt" | "heal" | "crit", delay: number) => setTimeout(() => {
+      const at = st.screenOf(who), id = Math.random();
+      setPops((p) => [...p, { id, x: at.x, y: at.y, text, kind }]);
+      setTimeout(() => setPops((p) => p.filter((q) => q.id !== id)), 950);
+    }, delay);
+    const play = (e: StageEvent, delay: number) => setTimeout(() => st.play(e), delay);
+    if (m === "con") play({ type: "guard" }, 0);
+    if (dealt > 0) {
+      const crit = dealt >= 12;
+      play({ type: "heroStrike", crit }, 0);
+      pop("foe", `-${dealt}`, crit ? "crit" : "hit", 200);
+      if (next.foe.hp <= 0) play({ type: "foeDown" }, 520);
+    }
+    if (taken > 0) { play({ type: "foeStrike" }, dealt > 0 ? 600 : 150); pop("hero", `-${taken}`, "hurt", dealt > 0 ? 800 : 350); }
+    if (taken < 0) { play({ type: "heal" }, 200); pop("hero", `+${-taken}`, "heal", 300); }
+    if (next.state === "lost") play({ type: "heroDown" }, 1100);
   };
 
-  const foeArt = run ? art(KIND_ART[run.foe.kind] ?? "monster-shade") : art("monster-dragon");
 
   return (
     <div className="tr">
@@ -62,14 +99,15 @@ export default function Trials({ stats, winsToday, onClose }: { stats: Stats; wi
         {run ? <p className="tr-floor">Floor {run.floor} of {FLOORS}{run.taken.length ? ` · ${run.taken.join(", ")}` : ""}</p> : null}
       </header>
 
-      <div className={shake === "hero" ? "tr-side tr-hero hurt" : "tr-side tr-hero"}>
-        <Standee canvas={hero} className="tr-standee" />
-        {run ? <Bar now={run.hp} max={run.max} label="You" /> : null}
-      </div>
-      <div className={shake === "foe" ? "tr-side tr-foe hurt" : "tr-side tr-foe"}>
-        <img className={run && run.foe.hp <= 0 ? "tr-foe-art down" : "tr-foe-art"} src={foeArt} alt={run?.foe.name ?? "The Deadline Dragon"} />
-        {run ? <Bar now={run.foe.hp} max={run.foe.max} label={run.foe.name} foe /> : null}
-      </div>
+      {/* the fight itself, on a voxel stage: the foe on the left, your hero on the right */}
+      <div className="tr-stage" ref={stageEl} aria-label={run ? `${run.foe.name} against your hero` : "The Deadline Dragon waits under the gate"} />
+      {pops.map((p) => <span key={p.id} className={`tr-pop ${p.kind}`} style={{ left: p.x, top: p.y }}>{p.text}</span>)}
+      {run ? (
+        <div className="tr-hud">
+          <Bar now={run.foe.hp} max={run.foe.max} label={run.foe.name} foe />
+          <Bar now={run.hp} max={run.max} label="You" />
+        </div>
+      ) : null}
 
       <section className="tr-panel">
         {!run && (

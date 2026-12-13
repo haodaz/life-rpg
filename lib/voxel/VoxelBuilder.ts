@@ -57,6 +57,8 @@ export class VoxelBuilder {
     hex: number,
     isEmissive = false,
   ): void {
+    // whole voxels only: curved shapes pass fractional corners
+    x0 = Math.round(x0); y0 = Math.round(y0); z0 = Math.round(z0); x1 = Math.round(x1); y1 = Math.round(y1); z1 = Math.round(z1);
     const ax0 = Math.max(0, Math.min(x0, x1));
     const ax1 = Math.min(this.width - 1, Math.max(x0, x1));
     const ay0 = Math.max(0, Math.min(y0, y1));

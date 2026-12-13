@@ -141,7 +141,7 @@ type Walker = { mesh: THREE.Object3D; dir: Dir5; flip: boolean; running: boolean
  * are split down the middle and lifted in turn, with a one-pixel body bob, so the feet step on the ground instead
  * of the whole figure hopping.
  */
-class StandeeActor implements Walker {
+export class StandeeActor implements Walker {
   mesh = new THREE.Group();
   private body: THREE.Mesh;
   private frames: THREE.CanvasTexture[];
