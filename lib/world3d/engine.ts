@@ -137,33 +137,65 @@ type Walker = { mesh: THREE.Object3D; dir: Dir5; flip: boolean; running: boolean
 
 /**
  * The hero as the player made them in the mirror: their palette-recoloured pixel standee on a billboard, about as
- * tall as the chibi sheets. One front view, so it walks the way paper dolls do: a hop and a squash on each step,
- * mirrored when heading left.
+ * tall as the chibi sheets. One front view, so walking is drawn in code: the legs (the bottom fifth of the figure)
+ * are split down the middle and lifted in turn, with a one-pixel body bob, so the feet step on the ground instead
+ * of the whole figure hopping.
  */
 class StandeeActor implements Walker {
   mesh = new THREE.Group();
   private body: THREE.Mesh;
-  private tex: THREE.CanvasTexture;
+  private frames: THREE.CanvasTexture[];
+  private shown = -1;
   dir: Dir5 = "F";
   flip = false;
   running = false;
   constructor(canvas: HTMLCanvasElement, height = 1.95) {
-    this.tex = new THREE.CanvasTexture(canvas);
-    this.tex.magFilter = THREE.NearestFilter; this.tex.minFilter = THREE.NearestFilter; this.tex.generateMipmaps = false; this.tex.colorSpace = THREE.SRGBColorSpace;
+    // frames: 0 stand, 1 left foot up, 2 passing (body up a pixel), 3 right foot up
+    this.frames = [0, 1, 2, 3].map((f) => {
+      const tex = new THREE.CanvasTexture(stepFrame(canvas, f));
+      tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    });
     const w = height * (canvas.width / canvas.height);
     const geo = new THREE.PlaneGeometry(w, height);
     geo.translate(0, height / 2, 0);
-    this.body = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide }));
+    this.body = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: this.frames[0], transparent: true, alphaTest: 0.5, side: THREE.DoubleSide }));
     this.body.renderOrder = 2;
     this.mesh.add(this.body);
   }
   update(t: number) {
-    const hop = this.running ? Math.abs(Math.sin(t * 11)) : 0;
-    this.body.position.y = hop * 0.09;
-    const breathe = this.running ? 0 : Math.sin(t * 2.2) * 0.012;
-    this.body.scale.set((this.flip ? -1 : 1) * (1 + hop * 0.03), 1 - hop * 0.04 + breathe, 1);
+    // walk cycle at 8 steps a second: left up, passing, right up, passing
+    const f = this.running ? [1, 2, 3, 2][Math.floor(t * 8) % 4] : 0;
+    if (f !== this.shown) { (this.body.material as THREE.MeshBasicMaterial).map = this.frames[f]; (this.body.material as THREE.MeshBasicMaterial).needsUpdate = true; this.shown = f; }
+    const breathe = this.running ? 0 : Math.sin(t * 2.2) * 0.008;
+    this.body.scale.set(this.flip ? -1 : 1, 1 + breathe, 1);
   }
-  dispose() { this.tex.dispose(); (this.body.material as THREE.Material).dispose(); this.body.geometry.dispose(); }
+  dispose() { this.frames.forEach((x) => x.dispose()); (this.body.material as THREE.Material).dispose(); this.body.geometry.dispose(); }
+}
+
+/** One frame of a standee's walk, drawn from the still: legs split at the middle column, one lifted, body bobbing. */
+function stepFrame(src: HTMLCanvasElement, f: number): HTMLCanvasElement {
+  const w = src.width, h = src.height;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d")!;
+  g.imageSmoothingEnabled = false;
+  if (f === 0) { g.drawImage(src, 0, 0); return c; }
+  const y0 = Math.round(h * 0.72); // where the legs begin (trousers and boots)
+  const lift = Math.max(4, Math.round(h * 0.04)); // enough to read at world scale
+  const mid = Math.round(w / 2);
+  const bob = f === 2 ? -1 : 1; // the body sinks a pixel on the stepping frames, rises on the passing one
+  // legs first, then the body over them, so the hip seam stays covered
+  if (f === 2) g.drawImage(src, 0, y0, w, h - y0, 0, y0, w, h - y0);
+  else {
+    const upLeft = f === 1;
+    g.drawImage(src, 0, y0, mid, h - y0, 0, y0 - (upLeft ? lift : 0), mid, h - y0);
+    g.drawImage(src, mid, y0, w - mid, h - y0, mid, y0 - (upLeft ? 0 : lift), w - mid, h - y0);
+  }
+  // the body leans a pixel toward the planted foot
+  const sway = f === 1 ? 1 : f === 3 ? -1 : 0;
+  g.drawImage(src, 0, 0, w, y0 + 1, sway, bob, w, y0 + 1);
+  return c;
 }
 
 /** Facing among the five drawn views, from a move direction in camera space (sr: screen-right, sf: toward camera). */
@@ -257,7 +289,7 @@ export class World {
     this.root.add(this.heroShadow);
     let [sx, sz] = this.def.spawn;
     if (from === "door" && space === "square") [sx, sz] = [0, -2.4];
-    if (from === "door" && space === "tavern") [sx, sz] = [3.4, -2.6];
+    if (from === "door" && space === "tavern") [sx, sz] = [-0.95, 4.9]; // just inside the entryway
     if (from === "stairs" && space === "tavern") [sx, sz] = [-3.4, -1.25];
     if (from === "stairs" && space === "home") [sx, sz] = [1.9, -2.0];
     this.hero.mesh.position.set(sx, 0.07, sz);
@@ -455,7 +487,11 @@ export class World {
   private buildTavern(): SpaceDef {
     const W = 10, D = 8;
     this.place(P.plinth(W + 0.3, D + 0.3, 0.6, "wood"), 0, -0.6, 0);
-    this.place(P.tavernShell(W, D, 4), 0, 0, 0);
+    this.place(P.tavernShell(W, D, 4, false), 0, 0, 0);
+    // the entryway juts out of the front edge at the lower left, the way out at its far end
+    const EX = -1.1, EZ0 = D / 2, ED = 1.8;
+    this.place(P.plinth(2.2, ED + 0.15, 0.6, "wood"), EX - 0.05, -0.6, EZ0 + ED / 2);
+    this.place(P.entryway(2.0, ED, 3), EX, 0, EZ0 + ED / 2);
     this.place(P.rug(3.4, 2.6), -0.6, 0.0625, 0.9);
     this.place(P.fireplace(), -2.4, 0.0625, -3.4);
     this.place(P.questBoard(), 0.2, 1.3, -3.78);
@@ -478,10 +514,13 @@ export class World {
     this.place(P.crates(), 4.25, 0.0625, -1.1);
     this.place(P.painting(), -3.85, 2.25, -3.86);
     // the entryway: mat, coat stand, boots and sticks, daylight spilling in at the door
-    this.place(P.doormat(), 3.4, 0.0625, -3.2);
-    this.place(P.coatRack(), 4.45, 0.0625, -3.35);
-    this.place(P.bootRack(), 4.5, 0.0625, -2.45, -Math.PI / 2);
-    this.doorGlow(3.4, -3.15);
+    this.place(P.doormat(), EX + 0.15, 0.0625, EZ0 + ED - 0.55);
+    this.place(P.coatRack(), EX - 0.65, 0.0625, EZ0 + 0.45);
+    this.place(P.bootRack(), EX - 0.68, 0.0625, EZ0 + 1.05, Math.PI / 2);
+    this.doorGlow(EX + 0.15, EZ0 + ED - 0.9);
+    // where the old back door was: a quiet corner
+    this.place(P.barrel(), 4.35, 0.0625, -3.3);
+    this.place(P.plant(), 3.55, 0.0625, -3.45);
     this.place(P.painting(), -4.86, 2.2, 3.0, Math.PI / 2);
     this.flames(-2.4, 0.13, -3.35);
     this.lightShaft(-4.85, -1.6);
@@ -508,12 +547,16 @@ export class World {
       { id: "hearth", label: "The hearth", x: -2.4, z: -3.35, y: 0.6, standX: -2.4, standZ: -1.7, w: 2.3, h: 2.6, d: 0.8 },
       { id: "table", label: "Practice table", x: 1.2, z: 1.9, y: 0, standX: 1.2, standZ: 1.05, w: 1.3, h: 1.0, d: 1.3 },
       { id: "patron", label: "Pell the clerk", x: -3.35, z: 2.05, y: 0, standX: -2.6, standZ: 3.0, w: 0.9, h: 1.9, d: 0.8 },
-      { id: "door", label: "Out to Hearthmoor", x: 3.4, z: -3.85, y: 0, standX: 3.4, standZ: -3.1, w: 1.2, h: 2.4, d: 0.4 },
+      { id: "door", label: "Out to Hearthmoor", x: EX + 0.15, z: EZ0 + ED - 0.1, y: 0, standX: EX + 0.15, standZ: EZ0 + ED - 0.6, w: 1.3, h: 2.6, d: 0.4 },
     ];
     hs.forEach((s) => this.spot(s));
     return {
-      bounds: { x0: -4.6, z0: -3.2, x1: 4.6, z1: 3.7 },
+      bounds: { x0: -4.6, z0: -3.2, x1: 4.6, z1: EZ0 + ED - 0.35 },
       blockers: [
+        // the front edge is open air except where the entryway leads out
+        { x0: -5, z0: 3.75, x1: EX - 0.7, z1: 7 }, { x0: EX + 0.85, z0: 3.75, x1: 5, z1: 7 },
+        { x0: EX - 1.0, z0: EZ0, x1: EX - 0.45, z1: EZ0 + 1.4 }, // coat stand and boots
+        { x0: 3.9, z0: -3.9, x1: 4.8, z1: -2.9 }, // barrel in the old door corner
         { x0: -3.6, z0: -4, x1: -1.2, z1: -2.85 }, { x0: 0.3, z0: -2.8, x1: 3.2, z1: -1.8 }, { x0: 0.6, z0: -4, x1: 2.9, z1: -2.8 },
         { x0: -3.3, z0: 0.7, x1: -1.9, z1: 2.1 }, { x0: 0.5, z0: 1.2, x1: 1.9, z1: 2.6 }, { x0: 3.2, z0: -0.2, x1: 4.8, z1: 1.6 },
         { x0: -4.3, z0: -0.45, x1: -3.2, z1: 0.35 }, { x0: -4.95, z0: -3.95, x1: -3.95, z1: -0.85 }, { x0: -4.8, z0: 3.0, x1: -4.0, z1: 3.9 }, { x0: 4.0, z0: 3.0, x1: 4.8, z1: 3.9 },
@@ -521,7 +564,7 @@ export class World {
       ],
       hotspots: hs,
       spawn: [-0.4, 2.4],
-      view: { x0: -5.2, z0: -4.2, x1: 5.2, z1: 4.2 },
+      view: { x0: -5.2, z0: -4.2, x1: 5.2, z1: EZ0 + ED + 0.3 },
       fill: 0xf4ecd8,
       backdrop: { src: "/art/bg-square.jpg", mode: 0 }, // the world outside the cut-away room
     };

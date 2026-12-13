@@ -29,7 +29,7 @@ export function mixC(a: number, b: number, t: number): number {
 }
 
 /** The tavern shell: plank floor, back wall (−z) and left wall (−x) with wainscot, beams, windows and a door. */
-export function tavernShell(W: number, D: number, H: number) {
+export function tavernShell(W: number, D: number, H: number, backDoor = true) {
   const g = new VoxelBuilder(u(W), u(H), u(D));
   const w = u(W), d = u(D), h = u(H);
   // floor planks run along x, 4 voxels wide, staggered butt joints; each plank its own tone, a few knots
@@ -68,6 +68,7 @@ export function tavernShell(W: number, D: number, H: number) {
     }
     g.fillBox(2, u(1.55), zc - u(0.65), 4, u(1.6), zc + u(0.65), C.woodDark); // sill
   }
+  if (!backDoor) return g;
   // door on the back wall, right side
   const dx = u(W - 1.6);
   for (let y = 1; y < u(2.4); y++) for (let x = dx - u(0.55); x < dx + u(0.55); x++) {
@@ -714,5 +715,40 @@ export function plinth(w: number, d: number, h: number, kind: "wood" | "earth") 
     }
     g.set(x, y, z, c);
   }
+  return g;
+}
+
+/**
+ * The entryway: a small porch that juts out of the tavern's front edge, with the way out at its far end.
+ * Plank floor like the tavern, one plaster-and-timber wall on the side away from the camera (so the inside stays
+ * visible), a door frame at the outer end and the door itself swung open against the wall.
+ */
+export function entryway(w: number, d: number, H: number) {
+  const W = u(w), D = u(d), h = u(H);
+  const g = new VoxelBuilder(W, h, D);
+  const tones = [C.plank, C.plankAlt, mixC(C.plank, C.woodLight, 0.35), mixC(C.plankAlt, C.woodDark, 0.18)];
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    const seam = x % 4 === 0;
+    g.set(x, 0, z, seam ? mixC(C.plankGap, C.plank, 0.35) : tones[((x >> 2) * 3 + (z >> 4)) % tones.length]);
+  }
+  // the wall on the -x side: wainscot, beam, plaster with timber posts
+  for (let y = 1; y < h; y++) for (let z = 0; z < D; z++) for (let x = 0; x < 2; x++) {
+    let c = y < u(1.1) ? (z % 12 === 0 ? C.woodDark : C.wood) : y < u(1.2) ? C.beamDark : ((z * 13 + y * 7) % 19 === 0) ? C.plasterShade : C.plaster;
+    if ((z < 2 || z > D - 3) && y > u(1.2)) c = C.beam;
+    if (y > h - 3) c = C.beam;
+    g.set(x, y, z, c);
+  }
+  // the door frame at the far end: two posts and a lintel, threshold stone
+  const fz = D - 3;
+  for (let y = 1; y < u(2.6); y++) for (let z = fz; z < D; z++) { for (let x = 2; x < 5; x++) g.set(x, y, z, C.beamDark); for (let x = W - 3; x < W; x++) g.set(x, y, z, C.beamDark); }
+  for (let y = u(2.45); y < u(2.7); y++) for (let z = fz; z < D; z++) for (let x = 2; x < W; x++) g.set(x, y, z, C.beam);
+  for (let z = fz; z < D; z++) for (let x = 5; x < W - 3; x++) g.set(x, 1, z, C.stoneLight);
+  // the door, swung open against the wall: planks with two iron straps and a ring
+  const dz0 = D - 3 - u(1.05);
+  for (let y = 1; y < u(2.35); y++) for (let z = dz0; z < D - 4; z++) for (let x = 2; x < 4; x++) {
+    const strap = y === u(0.6) || y === u(1.8);
+    g.set(x, y, z, strap ? C.stoneDark : (z - dz0) % 5 === 0 ? C.woodDark : C.wood);
+  }
+  g.fillBox(4, u(1.15), dz0 + u(0.6), 5, u(1.25), dz0 + u(0.7), C.gold);
   return g;
 }
