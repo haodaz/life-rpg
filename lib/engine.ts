@@ -6,6 +6,7 @@ import { growthLine, growthLineZh, hasCJK, spawnFor, stem, words, type Kind } fr
 import { RACES, lookWords, parseLook, sheetOf, type HeroStyle } from "./heroes";
 import { cheer, grewLine, morning, stageInfo, toNext, type Pet } from "./pet";
 import { advance, startExpedition, status as expeditionStatus, type Expedition } from "./expedition";
+import { weekKey } from "./hearthboard";
 import { templateSteps } from "./steps";
 import { clock, clockZh, parseWhen, wall, whenLabel, whenLabelZh } from "./when";
 
@@ -67,10 +68,13 @@ export type Player = {
   full?: boolean; // the Hearthkeeper Pass (paid, one time): pet and the other full-version features
   pet?: Pet; // the hearthling that hatches with the pass and grows with real wins
   expedition?: Expedition; // the pass's seven-day chapter, one stage per day with a real win
+  week?: { key: string; xp: number }; // Hearthlight earned this ISO week, for the Hearth Board
 };
 
 /** Replaced with the player's private hero-page link by the turn runner (it owns the token and the site URL). */
 export const PROFILE_URL = "{{PROFILE_URL}}";
+/** Replaced by the turn runner with this hero's place on the Hearth Board (it can read the other heroes). */
+export const RANK_LINE = "{{RANK_LINE}}";
 
 // ---------- gear: monsters drop it, the hero wears it ----------
 
@@ -463,7 +467,7 @@ export type Parsed =
   | { t: "name"; name: string }
   | { t: "profile"; reset: boolean }
   | { t: "look"; to: "hero_m" | "hero_f" | null; style?: HeroStyle | null; words?: string }
-  | { t: "unlock"; word: string } | { t: "pet"; name?: string } | { t: "expedition"; fresh: boolean }
+  | { t: "rank" } | { t: "unlock"; word: string } | { t: "pet"; name?: string } | { t: "expedition"; fresh: boolean }
   | { t: "buy"; what: string } | { t: "use"; what: string; target: string | null }
   | { t: "todos"; text: string };
 
@@ -495,6 +499,7 @@ function parse(raw: string): Parsed {
   if (ul) return { t: "unlock", word: ul[1] };
   if (/^(?:pet|my pet|hearthling|宠物|我的宠物|炉灵)$/.test(l)) return { t: "pet" };
   if (/^(?:expedition|expeditions|adventure|远征|探险)$/.test(l)) return { t: "expedition", fresh: false };
+  if (/^(?:rank|ranking|leaderboard|hearth board|top|排名|排行榜|榜单)$/.test(l)) return { t: "rank" };
   if (/^(?:new expedition|next expedition|新远征|下一章)$/.test(l)) return { t: "expedition", fresh: true };
   const lw = l.match(/^(?:look|外观)\s+([a-z][a-z\s-]{2,80})$/);
   if (lw) return { t: "look", to: null, style: parseLook(lw[1]), words: lw[1] };
@@ -729,6 +734,11 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
         `${banner(p.pet.name.toUpperCase())}\n${p.pet.name} is ${st.en}. Real wins together: ${p.pet.wins}.${next ? `\n${next} more to grow.` : ""}`,
         `${banner(p.pet.name)}\n${p.pet.name}现在是${st.zh}。一起赢过：${p.pet.wins} 次。${next ? `\n再赢 ${next} 次就会长大。` : ""}`) });
       return { player: p, replies, intent: "pet" };
+    }
+
+    case "rank": {
+      replies.push({ text: `${banner(S(p, "THE HEARTH BOARD", "炉光榜"))}\n${RANK_LINE}` });
+      return { player: p, replies, intent: "rank" };
     }
 
     case "expedition": {
@@ -981,7 +991,7 @@ function validTz(tz: string): boolean {
   try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
 }
 
-function shortName(m: Monster): string {
+export function shortName(m: Monster): string {
   if (hasCJK(m.task)) return m.task.replace(/\s+/g, "").replace(/^.*?(?:之前|以前)/, "").slice(0, 6) || m.task.slice(0, 6);
   const filler = ["do", "my", "the", "a", "an", "to", "go", "get", "finally", "some", "with", "and", "for", "of"];
   return words(m.task).filter((w) => !filler.includes(w)).slice(0, 2).join(" ") || words(m.task)[0] || "1";
@@ -1160,6 +1170,9 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
     }
   }
   p.xp += gained;
+  // Hearthlight this week, for the Hearth Board (resets each Monday)
+  const wk = weekKey(dayKey(ctx.now, p.tz));
+  p.week = p.week?.key === wk ? { key: wk, xp: p.week.xp + gained } : { key: wk, xp: gained };
   const after = levelFromXp(p.xp);
   let bannerText = fallen.length ? "VICTORY" : action === "hit" ? "A HEAD FALLS" : "STRUCK";
   if (after > before) {

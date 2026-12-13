@@ -432,3 +432,23 @@ describe("expeditions", () => {
     expect(o.replies[0].text).toContain("The Iron Hills");
   });
 });
+
+describe("the hearth board", () => {
+  it("counts Hearthlight earned this week and resets on Monday", () => {
+    const sun = { now: new Date("2026-12-13T17:00:00Z"), rng: () => 0.5 };
+    const mon = { now: new Date("2026-12-14T17:00:00Z"), rng: () => 0.5 };
+    let o = play(null, "hb", "START", sun);
+    o = play(o.player, "hb", "laundry", sun);
+    o = play(o.player, "hb", "laundry done", sun);
+    expect(o.player.week).toEqual({ key: "2026-W50", xp: 20 });
+    o = play(o.player, "hb", "dishes", mon);
+    o = play(o.player, "hb", "dishes done", mon);
+    expect(o.player.week).toEqual({ key: "2026-W51", xp: 20 });
+  });
+  it("'rank' leaves a line for the turn runner to fill", async () => {
+    const { RANK_LINE } = await import("../lib/engine");
+    const o = play(null, "hb2", "rank", { now: new Date("2026-12-13T17:00:00Z"), rng: () => 0.5 });
+    const r = play(o.player, "hb2", "rank", { now: new Date("2026-12-13T17:00:00Z"), rng: () => 0.5 });
+    expect(r.replies[0].text).toContain(RANK_LINE);
+  });
+});

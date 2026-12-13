@@ -125,7 +125,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
       if (!look) setPicking(true); // first visit: choose a look before anything else
       // a shared link may open one screen straight away (/?open=trials, board or table)
       const direct = new URLSearchParams(window.location.search).get("open");
-      if (direct && ["trials", "board", "table"].includes(direct) && look) setOpen(direct);
+      if (direct && ["trials", "board", "table", "desk"].includes(direct) && look) setOpen(direct);
       setReady(true);
     });
     return () => { alive = false; w?.dispose(); };

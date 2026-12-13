@@ -10,6 +10,8 @@ import Talk, { type TalkLine } from "./Talk";
 import Icon from "./Icon";
 import QuestStory from "./QuestStory";
 import Trials from "./Trials";
+import QuestLog from "./QuestLog";
+import HearthBoard from "./HearthBoard";
 import { ITEM_ICON, SLOT_ICON } from "@/lib/icons";
 
 /** People you can talk to: they speak first, then (if there is one) lead you to the thing beside them. */
@@ -54,6 +56,7 @@ const HEROES = [["hero-1", "Wanderer", 1], ["hero-2", "Squire", 3], ["hero-3", "
 export default function Panel({ id, sms, hero, look, onClose, onOpen }: { id: string; sms: string | null; hero?: PublicHero | null; look?: "hero_m" | "hero_f"; onClose: () => void; onOpen: (id: string) => void }) {
   if (id === "keeper") return <KeeperTalk sms={sms} look={look} onClose={onClose} />;
   if (id === "board") return <QuestStory sms={sms} onClose={onClose} onOpen={onOpen} />;
+  if (id === "desk") return <QuestLog token={hero?.token} sms={sms} onClose={onClose} />;
   if (id === "trials") return <Trials stats={hero?.stats ?? { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }} winsToday={hero ? hero.winsToday ?? 0 : null} onClose={onClose} />;
   if (id === "merchant-talk") return <MerchantTalk onClose={onClose} onOpen={onOpen} />;
   const npc = NPCS[id];
@@ -174,6 +177,8 @@ function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero:
           <p className="kicker">The hearth</p>
           <h2>Hearthlight</h2>
           <p className="sub">The little dragon sleeps by the fire. Every real deed texted to the line feeds the flame. These are the last five, live; players show as a hash, and numbers and links are removed.</p>
+          <HearthBoard />
+          <h3 className="mt">Just now</h3>
           <LiveTurns />
         </>
       );

@@ -1,6 +1,9 @@
 // One turn end to end: load the hero, fetch model steps if needed, play, save, mirror.
 // Shared by the Linq webhook and /api/brain. Also the clock that springs traps and sends morning reports.
 import { randomBytes } from "node:crypto";
+import { RANK_LINE, dayKey, title as titleOf, xpIntoLevel as xpInto } from "./engine";
+import { epithet, weekKey, type BoardRow } from "./hearthboard";
+import { RACES } from "./heroes";
 import { PROFILE_URL, morningReport, play, ruleIntent, splitTodos, todoPreview, trapMessage, type Outcome, type Player, type Reply } from "./engine";
 import { understand } from "./understand";
 import { parseWhen } from "./when";
@@ -28,6 +31,33 @@ export async function heroByToken(token: string): Promise<Player | null> {
 }
 
 const ROSTER = "roster"; // players reachable by iMessage: { [playerKey]: chatId }
+
+/**
+ * The Hearth Board: real iMessage heroes ranked by Hearthlight earned this week, under epithets (never names).
+ * Returns the top rows and, when asked, where one hero stands.
+ */
+export async function hearthBoard(now = new Date(), you?: string, top = 10): Promise<{ week: string; rows: BoardRow[]; yours: { place: number; of: number; row: BoardRow } | null }> {
+  const store = getStore();
+  const roster = (await store.get<Record<string, string>>(ROSTER)) ?? {};
+  const keys = Object.keys(roster);
+  const players = await Promise.all(keys.map((k) => store.get<Player>(`player:${k}`)));
+  const week = weekKey(dayKey(now, "America/New_York"));
+  const all = keys.map((k, i) => ({ k, p: players[i] })).filter((x): x is { k: string; p: Player } => !!x.p && !x.p.optedOut)
+    .map(({ k, p }) => {
+      const { level } = xpInto(p.xp);
+      const race = RACES.find((r) => r.id === p.style?.race)?.name ?? "Human";
+      const row: BoardRow = { epithet: epithet(k), level, title: titleOf(level), race, weekXp: p.week?.key === weekKey(dayKey(now, p.tz)) ? p.week.xp : 0, streak: p.streak };
+      return { k, row };
+    })
+    .filter((x) => x.row.weekXp > 0 || x.k === you)
+    .sort((a, b) => b.row.weekXp - a.row.weekXp || b.row.streak - a.row.streak);
+  const at = you ? all.findIndex((x) => x.k === you) : -1;
+  return {
+    week,
+    rows: all.slice(0, top).map((x) => ({ ...x.row, you: x.k === you || undefined })),
+    yours: at >= 0 ? { place: at + 1, of: all.length, row: all[at].row } : null,
+  };
+}
 
 export async function takeTurn(opts: { playerKey: string; text: string; mirror: string | null; chatId?: string; now?: Date; tz?: string }): Promise<TurnResult> {
   const t0 = Date.now();
@@ -62,6 +92,16 @@ export async function takeTurn(opts: { playerKey: string; text: string; mirror: 
     await store.set(`hero:${outcome.player.web}`, opts.playerKey);
     const url = `${siteUrl()}/?h=${outcome.player.web}`; // opens the world in the hero's own room
     for (const r of outcome.replies) r.text = r.text.split(PROFILE_URL).join(url);
+  }
+  if (outcome.intent === "rank") {
+    const zh = outcome.player.lang === "zh";
+    const b = await hearthBoard(now, opts.playerKey, 3);
+    const me = epithet(opts.playerKey, zh);
+    const mine = outcome.player.week?.key === weekKey(dayKey(now, outcome.player.tz)) ? outcome.player.week.xp : 0;
+    const lines = b.rows.map((row, i) => `${i + 1}. ${row.you ? (zh ? `你（${me}）` : `You (${row.epithet})`) : row.epithet} · ${row.weekXp} XP`);
+    const place = b.yours && mine > 0 ? (zh ? `你本周排第 ${b.yours.place}（共 ${b.yours.of} 位英雄），${mine} XP。` : `You are #${b.yours.place} of ${b.yours.of} heroes this week with ${mine} XP.`) : (zh ? "这周你还没送回炉光。打赢一只怪就上榜。" : "No Hearthlight from you yet this week. One real win puts you on the board.");
+    const body = `${place}${lines.length ? `\n\n${lines.join("\n")}` : ""}\n\n${zh ? `榜上你叫「${me}」，从不显示真名。每周一重置。` : `On the board you are ${me}; real names never show. Resets every Monday.`}`;
+    for (const r of outcome.replies) r.text = r.text.split(RANK_LINE).join(body);
   }
   await store.set(key, outcome.player);
   if (opts.chatId && (!prev || prev.chatId !== opts.chatId)) {
