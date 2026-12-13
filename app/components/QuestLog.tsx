@@ -1,5 +1,6 @@
 "use client";
-// The quest log on the hero's desk: today's board as a dashboard, or as a plain list like a notebook.
+// The quest log on the hero's desk, as an open journal: today's monsters on the left page (or a plain list, like a
+// notebook), the chosen one drawn large on the right with its heads and the Done button.
 // The web stays read-only: every button opens Messages with the move already written ("laundry done").
 import { useEffect, useMemo, useState } from "react";
 import Icon from "./Icon";
@@ -34,66 +35,83 @@ export default function QuestLog({ token, sms, onClose }: { token?: string; sms:
   const time = (iso: string) => (log ? new Date(iso).toLocaleString("en-US", { timeZone: log.tz, weekday: "short", hour: "numeric", minute: "2-digit" }) : "");
   const trapFor = useMemo(() => new Map((log?.traps ?? []).filter((t) => t.kind === "trap").map((t) => [t.label, t.at])), [log]);
   const sample = !token;
+  const [sel, setSel] = useState(0);
+  const m = log?.monsters[Math.min(sel, (log?.monsters.length ?? 1) - 1)];
+  const day = new Date().toLocaleDateString("en-US", { timeZone: log?.tz, weekday: "long", month: "long", day: "numeric" });
 
   return (
-    <div className="ql">
-      <button className="tk-skip" onClick={onClose}>Close</button>
-      <header className="ql-head">
-        <p className="kicker">{sample ? "A sample journal" : "Your journal"}</p>
-        <h2>Today&apos;s quests</h2>
-        <div className="ql-views" role="tablist">
-          <button role="tab" aria-selected={view === "board"} className={view === "board" ? "on" : ""} onClick={() => setView("board")}>Board</button>
-          <button role="tab" aria-selected={view === "list"} className={view === "list" ? "on" : ""} onClick={() => setView("list")}>List</button>
-        </div>
-      </header>
-
-      {!log ? <p className="ql-wait">Opening your journal…</p> : (
-        <div className="ql-body">
-          <div className="ql-stats">
-            <span><b>Lv {log.level}</b><i><s style={{ width: `${(log.into / log.need) * 100}%` }} /></i><em>{log.into}/{log.need} XP</em></span>
-            <span><Icon name="flame" size={18} /><b>{log.streak}</b><em>day streak</em></span>
-            <span><Icon name="sword" size={18} /><b>{log.winsToday}</b><em>won today</em></span>
-            <span><Icon name="trap" size={18} /><b>{log.traps.length}</b><em>{log.traps[0] ? `next ${time(log.traps[0].at)}` : "traps set"}</em></span>
+    <div className="gm ql2" role="dialog" aria-label="Quest journal" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="book">
+        <div className="uw-plaque">{sample ? "A Sample Journal" : "Your Journal"}</div>
+        <span className="ribbon" aria-hidden="true" />
+        <div className="book-pages">
+          <div className="bk-tabs" role="tablist" aria-label="Views">
+            <button role="tab" aria-selected={view === "board"} className={`bk-tab t0${view === "board" ? " on" : ""}`} onClick={() => setView("board")}><Icon name="sword" size={22} /><span>Monsters</span></button>
+            <button role="tab" aria-selected={view === "list"} className={`bk-tab t3${view === "list" ? " on" : ""}`} onClick={() => setView("list")}><Icon name="scroll" size={22} /><span>Plain list</span></button>
           </div>
-
-          {log.monsters.length === 0 ? (
-            <p className="ql-empty">The board is clear. Text the line your next quests.</p>
-          ) : view === "board" ? (
-            <div className="ql-cards">
-              {log.monsters.map((m) => (
-                <article key={m.id} className="ql-card">
-                  <img src={art(KIND_ART[m.kind] ?? "monster-shade")} alt="" />
-                  <div className="ql-card-main">
-                    <b>{m.name} <span>Lv {m.level}</span></b>
-                    <p>&ldquo;{m.task}&rdquo;</p>
-                    {trapFor.get(m.name) ? <p className="ql-trap"><Icon name="clock" size={14} /> trap at {time(trapFor.get(m.name)!)}</p> : null}
-                    {m.steps?.length ? (
-                      <ol className="ql-steps">{m.steps.map((s, i) => <li key={i} className={i < (m.cut ?? 0) ? "cut" : ""}>{s}</li>)}</ol>
-                    ) : null}
-                    <div className="ql-acts">
-                      {m.steps?.length && (m.cut ?? 0) < m.steps.length ? <a className="ql-btn" href={text(`hit ${m.short}`)}>Cut a head</a> : null}
-                      <a className="ql-btn go" href={text(`${m.short} done`)}><Icon name="check" size={14} /> Done</a>
-                    </div>
+          <div className="page left">
+            {!log ? <p className="ql-wait">Opening your journal…</p> : (
+              <div className="bk-chap" key={view}>
+                <p className="bk-num">{day}</p>
+                <h3>Today&apos;s quests</h3>
+                <p className="bk-line">{log.monsters.length ? `${log.monsters.length} ${log.monsters.length === 1 ? "monster stands" : "monsters stand"} between you and tonight.` : "Nothing stands in your way tonight."}</p>
+                <span className="bk-flourish" aria-hidden="true" />
+                {log.monsters.length === 0 ? <p className="ql2-empty">The board is clear. Text the line your next quests.</p> : view === "board" ? (
+                  <div className="bk-list">
+                    {log.monsters.map((x, i) => (
+                      <button key={x.id} className={`bk-entry ql2-row${x === m ? " cur" : ""}`} onClick={() => setSel(i)} onMouseEnter={() => setSel(i)}>
+                        <img className="ql2-face" src={art(KIND_ART[x.kind] ?? "monster-shade")} alt="" />
+                        <span className="bk-txt"><b>{x.name}<em className="lv">Lv {x.level}</em></b><small>&ldquo;{x.task}&rdquo;{trapFor.get(x.name) ? ` · trap ${time(trapFor.get(x.name)!)}` : ""}</small></span>
+                      </button>
+                    ))}
                   </div>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <ul className="ql-list">
-              {log.monsters.map((m) => (
-                <li key={m.id}>
-                  <a className="ql-box" href={text(`${m.short} done`)} aria-label={`Mark ${m.task} done`} />
-                  <span className="ql-task">{m.task}</span>
-                  <span className="ql-meta">{m.name} · Lv {m.level}{m.steps?.length ? ` · ${m.steps.length - (m.cut ?? 0)} heads left` : ""}{trapFor.get(m.name) ? ` · ${time(trapFor.get(m.name)!)}` : ""}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <p className="ql-foot">{sample ? "This is a sample. Text the line your own to-dos and this journal fills in by itself." : "Tap Done and Messages opens with the words already written. Send it, and the monster falls."}</p>
-          {sample && sms ? <a className="cta small" href={sms}><Icon name="letter" size={15} /> Text START</a> : null}
+                ) : (
+                  <ul className="ql2-list">
+                    {log.monsters.map((x) => (
+                      <li key={x.id}>
+                        <a className="ql2-box" href={text(`${x.short} done`)} aria-label={`Mark ${x.task} done`} />
+                        <span><b>{x.task}</b><small>{x.name} · Lv {x.level}{x.steps?.length ? ` · ${x.steps.length - (x.cut ?? 0)} heads left` : ""}{trapFor.get(x.name) ? ` · ${time(trapFor.get(x.name)!)}` : ""}</small></span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {log ? (
+              <div className="pd-bar ql2-bar">
+                <span><em>LEVEL</em><b>{log.level}</b></span>
+                <span><em>XP</em><b>{log.into}<small>/{log.need}</small></b></span>
+                <span><em>STREAK</em><b>{log.streak}</b></span>
+                <span><em>WON</em><b>{log.winsToday}</b></span>
+                <span><em>TRAPS</em><b>{log.traps.length}</b></span>
+              </div>
+            ) : null}
+          </div>
+          <div className="page right ql2-right">
+            {m ? (
+              <div className="ql2-detail" key={m.id}>
+                <img className="ql2-art" src={art(KIND_ART[m.kind] ?? "monster-shade")} alt={m.name} />
+                <h3>{m.name}</h3>
+                <p className="gm-lv">Level {m.level} · since {new Date(m.born + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</p>
+                <p className="ql2-quote">&ldquo;{m.task}&rdquo;</p>
+                {trapFor.get(m.name) ? <p className="ql2-trap"><Icon name="clock" size={15} /> A trap springs {time(trapFor.get(m.name)!)}</p> : null}
+                {m.steps?.length ? (
+                  <ol className="ql2-steps">{m.steps.map((st, i) => <li key={i} className={i < (m.cut ?? 0) ? "cut" : ""}>{st}</li>)}</ol>
+                ) : null}
+                <div className="ql2-acts">
+                  {m.steps?.length && (m.cut ?? 0) < m.steps.length ? <a className="ub" href={text(`hit ${m.short}`)}><Icon name="sword" size={15} /> Cut a head</a> : null}
+                  <a className="cta small" href={text(`${m.short} done`)}><Icon name="check" size={15} /> Done</a>
+                </div>
+                <p className="ql2-foot">{sample ? "A sample. Text the line your own to-dos and this journal fills in by itself." : "Done opens Messages with the words already written. Send it, and the monster falls."}</p>
+                {sample && sms ? <a className="ub" href={sms}><Icon name="letter" size={15} /> Text START</a> : null}
+              </div>
+            ) : (
+              <div className="ql2-detail"><p className="ql2-foot">When you text the line your to-dos, each one appears here as a monster you can strike.</p>{sms ? <a className="cta small" href={sms}><Icon name="letter" size={15} /> Text START</a> : null}</div>
+            )}
+          </div>
         </div>
-      )}
+      </div>
+      <button className="tk-skip gm-close" onClick={onClose}>Close</button>
     </div>
   );
 }

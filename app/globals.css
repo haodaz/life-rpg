@@ -898,3 +898,37 @@ button .ico, .cta .ico { margin-right: 2px; }
   .pd-bar b { font-size: 19px; }
   .pd-bar em { font-size: 9.5px; letter-spacing: 0.06em; }
 }
+
+/* ---- the quest journal as an open book ---- */
+.ql2 .page.left { display: flex; flex-direction: column; }
+.ql2 .bk-chap { flex: 1; }
+.ql2-face { flex: none; width: 60px; height: 60px; object-fit: cover; border-radius: 50%; -webkit-mask-image: radial-gradient(circle, #000 58%, transparent 72%); mask-image: radial-gradient(circle, #000 58%, transparent 72%); }
+.ql2-row .bk-txt em.lv { background: none; color: var(--red); padding: 0; font-size: 12px; letter-spacing: 0.04em; text-transform: none; }
+.ql2-empty { text-align: center; font-style: italic; color: #6b5440; }
+.ql2-list { list-style: none; margin: 0; padding: 0; }
+.ql2-list li { display: flex; align-items: flex-start; gap: 14px; padding: 12px 4px; border-bottom: 1px solid rgba(154, 107, 47, 0.3); background: repeating-linear-gradient(transparent 0 29px, rgba(120, 150, 190, 0.18) 29px 30px); }
+.ql2-box { flex: none; width: 22px; height: 22px; margin-top: 2px; border: 2px solid var(--wood-dk); border-radius: 4px; background: #fffaf0; }
+.ql2-box:hover { background: #f3d98f; }
+.ql2-list b { display: block; font-size: 17px; font-weight: 700; color: var(--wood-dk); }
+.ql2-list small { display: block; font-size: 13px; color: #6b5440; }
+.ql2-bar { margin-top: 12px; }
+.ql2-bar b small { font-size: 13px; color: #8a6a44; }
+.ql2-right { align-items: center; text-align: center; }
+.ql2-detail { display: flex; flex-direction: column; align-items: center; width: 100%; animation: bk-turn 0.28s ease-out; }
+.ql2-art { width: min(240px, 60%); aspect-ratio: 1; object-fit: cover; border-radius: 50%; -webkit-mask-image: radial-gradient(circle, #000 52%, transparent 70%); mask-image: radial-gradient(circle, #000 52%, transparent 70%); }
+.ql2-detail h3 { margin: 0; font-family: var(--serif); font-size: 32px; color: var(--wood-dk); }
+.ql2-quote { margin: 6px 0 0; font-size: 18px; font-style: italic; color: #5a4636; }
+.ql2-trap { margin: 6px 0 0; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--red); }
+.ql2-steps { margin: 12px auto 0; padding-left: 22px; text-align: left; font-size: 15px; line-height: 1.6; color: #3b2f2a; }
+.ql2-steps li.cut { text-decoration: line-through; color: #a08a70; }
+.ql2-acts { display: flex; gap: 10px; justify-content: center; margin-top: 16px; }
+.ql2-acts .cta.small { margin: 0; }
+.ql2-foot { margin: 14px 0 8px; font-size: 13.5px; font-style: italic; color: #6b5440; max-width: 340px; }
+@media (max-width: 760px) {
+  .ql2 .page.right { order: 0; }
+  .ql2 .bk-tabs { margin-top: 30px; }
+  .ql2-face { width: 46px; height: 46px; }
+  .ql2-art { width: 150px; }
+  .ql2-detail h3 { font-size: 24px; }
+  .ql2-bar em { font-size: 8.5px; letter-spacing: 0.02em; }
+}
