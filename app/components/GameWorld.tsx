@@ -42,6 +42,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
   const [hero, setHeroKind] = useState<HeroKind>("hero_m");
   const [picking, setPicking] = useState(false);
   const [profile, setProfile] = useState<PublicHero | null>(null);
+  const [nudge, setNudge] = useState(false);
   const doneRef = useRef<StepId[]>([]);
 
   const current = STEPS.find((s) => !done.includes(s.id)) ?? null;
@@ -147,6 +148,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
     setHeroKind(k);
     try { localStorage.setItem("lrpg-hero", k); } catch {}
     setPicking(false);
+    if (!doneRef.current.includes("keeper")) setNudge(true);
   };
   const skipGuide = () => { (["downstairs", "keeper", "board", "gate", "start"] as StepId[]).forEach(mark); setCall(null); };
 
@@ -171,12 +173,21 @@ export default function GameWorld({ sms }: { sms: string | null }) {
         ) : (
           <div className="hud-next free"><span className="hud-next-k">FREE ROAM</span><span className="hud-next-t">The real quests are in your Messages.</span></div>
         )}
+        {/* A shortcut to the practice table from anywhere (reviewer note: the guide is long before you can try a task) */}
+        <button className="try-now" onClick={() => setOpen("table")}>⚔️ Try a quest</button>
         {sms ? <a className="cta small" href={sms}>💬 Text START</a> : <span className="cta small cta-off">Soon</span>}
       </header>
 
       {call && !open && (
         <div className="call" style={{ left: call.x, top: call.y }} onClick={() => world.current?.walkToSpot("keeper")}>
           Good morning, traveler! Over here.
+        </div>
+      )}
+      {nudge && !open && !picking && (
+        <div className="nudge">
+          <span>Want to jump straight in? Type today&apos;s to-dos and watch them become monsters.</span>
+          <button className="go" onClick={() => { setNudge(false); setOpen("table"); }}>Try a quest now ▸</button>
+          <button className="skip" onClick={() => setNudge(false)}>Explore first</button>
         </div>
       )}
       {hover && !open && <div className="hover-tag" style={{ left: hover.x, top: hover.y }}>{hover.label}</div>}

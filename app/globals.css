@@ -308,3 +308,11 @@ img { max-width: 100%; display: block; }
 .look.on { box-shadow: 0 0 0 3px var(--gold); }
 .look img { height: 220px; width: auto; margin: 0 auto; display: block; }
 .look span { display: block; margin-top: 8px; font-family: var(--serif); font-weight: 700; }
+
+/* shortcut to the practice table (from reviewer feedback) */
+.try-now { border: 2px solid var(--line); background: var(--gold); color: #fff; font: inherit; font-weight: 800; font-size: 14px; padding: 8px 14px; border-radius: 999px; cursor: pointer; box-shadow: 0 3px 0 var(--line); white-space: nowrap; }
+.try-now:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--line); }
+.nudge { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; width: min(620px, calc(100% - 24px)); background: rgba(255, 250, 240, 0.97); border: 2px solid var(--line); border-radius: 14px; padding: 10px 14px; font-weight: 600; font-size: 14px; box-shadow: 0 4px 0 rgba(59, 47, 42, 0.25); animation: rise 0.3s ease-out; z-index: 6; }
+.nudge .go { border: 0; background: var(--gold); color: #fff; font: inherit; font-weight: 800; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+.nudge .skip { border: 0; background: none; color: var(--sub); font: inherit; text-decoration: underline; cursor: pointer; }
+@media (max-width: 760px) { .try-now { font-size: 12px; padding: 6px 10px; } }
