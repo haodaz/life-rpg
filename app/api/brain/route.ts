@@ -1,5 +1,6 @@
 // Same game brain as the iMessage line, open to judges. Each `session` is its own sandbox hero.
 import { takeTurn } from "@/lib/game";
+import { allow, callerOf } from "@/lib/ratelimit";
 import { hashHandle } from "@/lib/privacy";
 import { getStore } from "@/lib/store";
 import { levelFromXp, title, type Player } from "@/lib/engine";
@@ -13,6 +14,9 @@ export async function OPTIONS() {
 }
 
 export async function POST(req: Request) {
+  if (!allow(callerOf(req), 20)) {
+    return Response.json({ error: "Easy, hero: too many messages at once. Try again in a minute." }, { status: 429, headers: CORS });
+  }
   let body: any;
   try { body = await req.json(); } catch { body = {}; }
   const messages: string[] = Array.isArray(body.messages) ? body.messages : [body.message ?? body.text ?? body.body].filter(Boolean);

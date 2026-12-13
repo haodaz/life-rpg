@@ -1,20 +1,32 @@
 "use client";
-// The site IS the game: a walkable tavern and village square. A four-step first visit leads the way
-// (Keeper → quest board → Realm Gate → your phone); everything else opens when you walk up to it.
+// The site IS the game. You wake in your own room upstairs at the Sleeping Dragon, choose your look, go down,
+// and a five-step first visit leads the way (downstairs → Keeper → quest board → Realm Gate → your phone).
+// A private profile link (/?h=<token>, texted by the line) opens the world in that hero's room, with their
+// trophies and gear. Everything else opens when you walk up to it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HeroKind, SpaceId, World } from "@/lib/world3d/engine";
 import Panel from "./Panel";
 import Talk from "./Talk";
-import { art } from "@/lib/world";
+import { art, type PublicHero } from "@/lib/world";
 
-type StepId = "keeper" | "board" | "gate" | "start";
+type StepId = "downstairs" | "keeper" | "board" | "gate" | "start";
 const STEPS: { id: StepId; text: string; where: SpaceId }[] = [
+  { id: "downstairs", text: "Head downstairs to the tavern", where: "home" },
   { id: "keeper", text: "Talk to the Keeper by the counter", where: "tavern" },
   { id: "board", text: "Read the quest board", where: "tavern" },
   { id: "gate", text: "Step outside to the Realm Gate", where: "square" },
   { id: "start", text: "Take your first quest by text", where: "square" },
 ];
 const KEY = "lrpg-guide";
+const PLACE: Record<SpaceId, string> = { home: "Your room · upstairs", tavern: "The Sleeping Dragon · tavern", square: "Hearthmoor · village square" };
+
+/** Where to point to get from `here` toward a step that happens in `there`. */
+function wayTo(here: SpaceId, there: SpaceId, id: string): string {
+  if (here === there) return id;
+  if (here === "home") return "downstairs";
+  if (here === "tavern") return there === "home" ? "stairs" : "door";
+  return "tavern"; // from the square, everything else is inside
+}
 
 export default function GameWorld({ sms }: { sms: string | null }) {
   const host = useRef<HTMLDivElement>(null);
@@ -27,9 +39,10 @@ export default function GameWorld({ sms }: { sms: string | null }) {
   const [call, setCall] = useState<{ x: number; y: number } | null>(null);
   const [finale, setFinale] = useState(false);
   const [fade, setFade] = useState<string | null>(null);
-  const doneRef = useRef<StepId[]>([]);
   const [hero, setHeroKind] = useState<HeroKind>("hero_m");
   const [picking, setPicking] = useState(false);
+  const [profile, setProfile] = useState<PublicHero | null>(null);
+  const doneRef = useRef<StepId[]>([]);
 
   const current = STEPS.find((s) => !done.includes(s.id)) ?? null;
 
@@ -46,38 +59,55 @@ export default function GameWorld({ sms }: { sms: string | null }) {
   useEffect(() => {
     let alive = true;
     let w: World | null = null;
-    let first = true;
-    try { const saved = JSON.parse(localStorage.getItem(KEY) || "[]"); if (Array.isArray(saved)) { setDone(saved); doneRef.current = saved; first = saved.length === 0; } } catch {}
-    import("@/lib/world3d/engine").then(({ World }) => {
+    let fresh = true;
+    try { const saved = JSON.parse(localStorage.getItem(KEY) || "[]"); if (Array.isArray(saved)) { setDone(saved); doneRef.current = saved; fresh = saved.length === 0; } } catch {}
+    const token = new URLSearchParams(window.location.search).get("h");
+    import("@/lib/world3d/engine").then(async ({ World }) => {
       if (!alive || !host.current) return;
       w = new World(host.current, {
         onHover: (label, x, y) => setHover(label ? { label, x, y } : null),
         onInteract: (id) => {
           setCall(null);
-          // Going through the door: the light swells, the place changes, then it settles.
-          const through = (to: SpaceId, text: string) => {
+          // Going through a door or up the stairs: the light swells, the place changes, then it settles.
+          const through = (to: SpaceId, from: string, text: string) => {
             setFade(text);
-            setTimeout(() => { w!.go(to, "door"); setSpace(to); }, 450);
+            setTimeout(() => { w!.go(to, from); setSpace(to); }, 450);
             setTimeout(() => setFade(null), 1300);
           };
-          if (id === "door") return through("square", "You step out into the morning light of Hearthmoor.");
-          if (id === "tavern") return through("tavern", "Warmth, woodsmoke, the crackle of the hearth.");
+          if (id === "downstairs") {
+            const firstTime = !doneRef.current.includes("downstairs");
+            mark("downstairs");
+            through("tavern", "stairs", "Down the creaking stairs, into the warmth of the tavern.");
+            // the Keeper notices you the first time you come down
+            if (firstTime && !doneRef.current.includes("keeper")) setTimeout(() => setCall(w!.screenOf("keeper")), 1500);
+            return;
+          }
+          if (id === "stairs") return through("home", "stairs", "Up the stairs to your room.");
+          if (id === "door") return through("square", "door", "You step out into the morning light of Hearthmoor.");
+          if (id === "tavern") return through("tavern", "door", "Warmth, woodsmoke, the crackle of the hearth.");
+          if (id === "wardrobe") return setPicking(true);
           if (id === "board") mark("board");
           if (id === "gate") mark("gate");
           setOpen(id === "merchant" ? "merchant-talk" : id);
         },
       });
       world.current = w;
-      let chosen = false;
-      try { const k = localStorage.getItem("lrpg-hero"); if (k === "hero_f" || k === "hero_m") { w.setHero(k); setHeroKind(k); chosen = true; } } catch {}
-      if (!chosen) setPicking(true); // first visit: choose a look before anything else
-      setReady(true);
-      if (first) {
-        w.intro();
-        if (!chosen) return; // the Keeper calls out once a look is chosen (see pickLook)
-        // The Keeper calls out once the camera settles.
-        setTimeout(() => { if (alive && !doneRef.current.includes("keeper")) setCall(w!.screenOf("keeper")); }, 2300);
+      let look: HeroKind | null = null;
+      try { const k = localStorage.getItem("lrpg-hero"); if (k === "hero_f" || k === "hero_m") look = k; } catch {}
+      if (token) {
+        // A hero's own link: their room, their look, their trophies.
+        const res = await fetch(`/api/hero/${encodeURIComponent(token)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (res && alive) {
+          setProfile(res);
+          w.setProfile(res);
+          look = res.look;
+          mark("downstairs");
+        }
       }
+      if (look) { w.setHero(look); setHeroKind(look); }
+      if (token || fresh) { w.go("home"); setSpace("home"); w.intro(); }
+      if (!look) setPicking(true); // first visit: choose a look before anything else
+      setReady(true);
     });
     return () => { alive = false; w?.dispose(); };
   }, [mark]);
@@ -85,19 +115,19 @@ export default function GameWorld({ sms }: { sms: string | null }) {
   // keep the call-out bubble over the Keeper while the camera moves
   useEffect(() => {
     if (!call) return;
-    const t = setInterval(() => { const p = world.current?.screenOf("keeper"); if (p) setCall(p); }, 120);
+    const t = setInterval(() => { const p = world.current?.screenOf("keeper"); if (p) setCall(p); else setCall(null); }, 120);
     return () => clearInterval(t);
   }, [call]);
 
-  // point the guide at the current step (or the door between spaces)
+  // point the guide at the current step (or the way there)
   useEffect(() => {
     const w = world.current;
     if (!w) return;
     if (!current || current.id === "start") { w.setGuide(null); return; }
-    w.setGuide(current.where === space ? current.id : space === "tavern" ? "door" : "tavern");
+    w.setGuide(wayTo(space, current.where, current.id));
   }, [current, space, ready]);
 
-  useEffect(() => { if (world.current) world.current.paused = !!open || finale; }, [open, finale]);
+  useEffect(() => { if (world.current) world.current.paused = !!open || finale || picking; }, [open, finale, picking]);
 
   const close = () => {
     const was = open;
@@ -105,22 +135,20 @@ export default function GameWorld({ sms }: { sms: string | null }) {
     if (was === "keeper") mark("keeper");
     if (was === "gate" && !doneRef.current.includes("start")) setTimeout(() => setFinale(true), 350);
   };
-  const travel = (to: SpaceId) => { world.current?.go(to); setSpace(to); setOpen(null); };
+  const travel = (to: SpaceId) => { world.current?.go(to); setSpace(to); setOpen(null); setCall(null); };
   const lead = () => {
     const w = world.current;
     if (!w || !current) return;
     if (current.id === "start") return setFinale(true);
-    if (current.where === space) w.walkToSpot(current.id);
-    else w.walkToSpot(space === "tavern" ? "door" : "tavern");
+    w.walkToSpot(wayTo(space, current.where, current.id));
   };
   const pickLook = (k: HeroKind) => {
     world.current?.setHero(k);
     setHeroKind(k);
     try { localStorage.setItem("lrpg-hero", k); } catch {}
     setPicking(false);
-    if (!doneRef.current.includes("keeper")) setTimeout(() => setCall(world.current?.screenOf("keeper") ?? null), 600);
   };
-  const skipGuide = () => { (["keeper", "board", "gate", "start"] as StepId[]).forEach(mark); setCall(null); };
+  const skipGuide = () => { (["downstairs", "keeper", "board", "gate", "start"] as StepId[]).forEach(mark); setCall(null); };
 
   return (
     <div className="game">
@@ -129,8 +157,8 @@ export default function GameWorld({ sms }: { sms: string | null }) {
 
       <header className="hud-top">
         <div className="hud-brand">
-          <b>Life RPG</b>
-          <span>{space === "tavern" ? "The Sleeping Dragon · tavern" : "Hearthmoor · village square"}</span>
+          <b>{profile && space === "home" ? `${profile.name}'s room` : "Life RPG"}</b>
+          <span>{PLACE[space]}</span>
         </div>
         {current ? (
           <div className="hud-next">
@@ -148,15 +176,15 @@ export default function GameWorld({ sms }: { sms: string | null }) {
 
       {call && !open && (
         <div className="call" style={{ left: call.x, top: call.y }} onClick={() => world.current?.walkToSpot("keeper")}>
-          Traveler! Over here, by the counter.
+          Good morning, traveler! Over here.
         </div>
       )}
       {hover && !open && <div className="hover-tag" style={{ left: hover.x, top: hover.y }}>{hover.label}</div>}
 
       <nav className="hud-bottom">
+        <button className={space === "home" ? "on" : ""} onClick={() => travel("home")}>🛏️ My room</button>
         <button className={space === "tavern" ? "on" : ""} onClick={() => travel("tavern")}>🍺 Tavern</button>
         <button className={space === "square" ? "on" : ""} onClick={() => travel("square")}>🏘️ Hearthmoor</button>
-        <button onClick={() => setPicking(true)}>🪞 Look</button>
         <button onClick={() => setOpen("keeper")}>🏮 Story</button>
         <button onClick={() => setOpen("guide")}>📜 Guide</button>
       </nav>
@@ -165,9 +193,9 @@ export default function GameWorld({ sms }: { sms: string | null }) {
       {picking && (
         <div className="overlay">
           <div className="look-pick">
-            <p className="kicker">Before you wake</p>
+            <p className="kicker">{profile ? "The mirror" : "You wake in your room upstairs"}</p>
             <h2>Choose your look</h2>
-            <p className="sub">This is how you appear in the realm. You can change it any time.</p>
+            <p className="sub">This is how you appear in the realm.{profile ? ' To keep it on your page, text "look 1" or "look 2" to the line.' : " You can change it at the wardrobe any time."}</p>
             <div className="looks">
               {(["hero_m", "hero_f"] as HeroKind[]).map((k, i) => (
                 <button key={k} className={hero === k ? "look on" : "look"} onClick={() => pickLook(k)}>
@@ -180,7 +208,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
         </div>
       )}
       {fade && <div className="door-fade"><span>{fade}</span></div>}
-      {open && <Panel id={open} sms={sms} onClose={close} onOpen={(id) => { if (id === "board" || id === "gate") mark(id); setOpen(id); }} />}
+      {open && <Panel id={open} sms={sms} hero={profile} onClose={close} onOpen={(id) => { if (id === "board" || id === "gate") mark(id); setOpen(id); }} />}
       {finale && (
         <Talk
           bg={art("region-1")}

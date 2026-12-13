@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { BESTIARY } from "@/lib/bestiary";
 import { GEAR, ITEMS } from "@/lib/engine";
-import { PROLOGUE, REGIONS, art, monsterArt } from "@/lib/world";
+import { KIND_ART, PROLOGUE, REGIONS, art, monsterArt, type PublicHero } from "@/lib/world";
 import TryIt from "./TryIt";
 import LiveTurns from "./LiveTurns";
 import Talk, { type TalkLine } from "./Talk";
@@ -54,7 +54,7 @@ const NPCS: Record<string, { who: string; portrait: string; color: string; bg: s
 const MONSTERS = BESTIARY.filter((e, i, a) => a.findIndex((x) => x.name === e.name) === i);
 const HEROES = [["hero-1", "Wanderer", 1], ["hero-2", "Squire", 3], ["hero-3", "Knight", 5], ["hero-4", "Champion", 8], ["hero-5", "Legend", 12]] as const;
 
-export default function Panel({ id, sms, onClose, onOpen }: { id: string; sms: string | null; onClose: () => void; onOpen: (id: string) => void }) {
+export default function Panel({ id, sms, hero, onClose, onOpen }: { id: string; sms: string | null; hero?: PublicHero | null; onClose: () => void; onOpen: (id: string) => void }) {
   if (id === "keeper") return <KeeperTalk sms={sms} onClose={onClose} />;
   if (id === "merchant-talk") return <MerchantTalk onClose={onClose} onOpen={onOpen} />;
   const npc = NPCS[id];
@@ -73,14 +73,78 @@ export default function Panel({ id, sms, onClose, onOpen }: { id: string; sms: s
     <div className="overlay" onClick={onClose}>
       <div className={`sheet-panel ${id}`} onClick={(e) => e.stopPropagation()}>
         <button className="x" onClick={onClose} aria-label="Close">✕</button>
-        <Body id={id} sms={sms} />
+        <Body id={id} sms={sms} hero={hero ?? null} />
       </div>
     </div>
   );
 }
 
-function Body({ id, sms }: { id: string; sms: string | null }) {
+const SAMPLE_TROPHIES: Record<string, number> = { golem: 3, spirit: 2, hydra: 1, kraken: 1, elemental: 2 };
+const KIND_NAME: Record<string, string> = Object.fromEntries(BESTIARY.map((e) => [e.kind, e.name.replace(/^Tax |^Paperwork /, "")]));
+
+function Body({ id, sms, hero }: { id: string; sms: string | null; hero: PublicHero | null }) {
+  const sampleNote = hero ? null : <p className="sub">This is a sample room. Text <b>&quot;profile&quot;</b> to the line and your link opens your own room, with your real trophies.</p>;
   switch (id) {
+    case "trophies": {
+      const t = hero?.trophies ?? SAMPLE_TROPHIES;
+      const list = Object.entries(t).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+      return (
+        <>
+          <p className="kicker">Trophy wall</p>
+          <h2>{hero ? `${hero.name}'s victories` : "Victories"}</h2>
+          <p className="sub">Every monster you finish in your world hangs here. {hero ? `${hero.slain} slain so far.` : ""}</p>
+          {sampleNote}
+          <div className="bestiary">
+            {list.map(([k, n]) => (
+              <div key={k} className="beast">
+                <img src={art(KIND_ART[k] ?? "monster-shade")} alt={KIND_NAME[k] ?? k} loading="lazy" />
+                <div className="beast-name">{KIND_NAME[k] ?? "Shade"}</div>
+                <div className="beast-drop">× {n}</div>
+              </div>
+            ))}
+          </div>
+        </>
+      );
+    }
+    case "gear": {
+      const ids = hero?.gear ?? ["golem", "spirit"];
+      return (
+        <>
+          <p className="kicker">Gear stand</p>
+          <h2>What you wear</h2>
+          <p className="sub">Monsters sometimes drop their gear. Better pieces are worn at once and raise an attribute.</p>
+          {sampleNote}
+          <div className="wares">
+            {ids.map((g) => GEAR[g]).filter(Boolean).map((g) => <div key={g.id} className="ware"><div className="ware-i">{g.emoji}</div><div><b>{g.name}</b> · {g.stat.toUpperCase()} +{g.bonus}</div></div>)}
+            {ids.length === 0 && <p className="sub">Nothing yet. Beat a monster and see what it drops.</p>}
+          </div>
+        </>
+      );
+    }
+    case "desk":
+      return (
+        <>
+          <p className="kicker">Your journal</p>
+          <h2>{hero ? `${hero.name} · Lv ${hero.level} ${hero.title}` : "A blank journal"}</h2>
+          {hero ? (
+            <>
+              <p className="sub">🔥 {hero.streak}-day streak · ⚔️ {hero.slain} slain</p>
+              {hero.token ? <a className="cta small" href={`/hero/${hero.token}`}>Open your full character sheet</a> : null}
+            </>
+          ) : (
+            <p className="sub">Your story is written by text. Send the line your to-dos; every one you finish is written here, and the realm opens as you level.</p>
+          )}
+          {!hero && sms ? <a className="cta small" href={sms}>💬 Text START</a> : null}
+        </>
+      );
+    case "bed":
+      return (
+        <>
+          <p className="kicker">Your bed</p>
+          <h2>Rest is allowed</h2>
+          <p className="sub">Heroes rest too. Out there, a Rest Shield keeps one monster from growing overnight, and every morning at 8 the line sends you the day&apos;s board.</p>
+        </>
+      );
     case "board":
       return (
         <>

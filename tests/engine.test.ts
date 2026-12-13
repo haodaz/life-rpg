@@ -297,4 +297,11 @@ describe("language and questions", () => {
     expect(o.intent).toBe("profile");
     expect(o.player.web).toBeUndefined();
   });
+
+  it("hangs trophies by kind and lets the hero pick a look by text", () => {
+    const { p, out } = run([["laundry, dishes", at(DAY1)], ["laundry done", at(DAY1)], ["dishes done", at(DAY1)], ["look", at(DAY1)], ["look 2", at(DAY1)]]);
+    expect(p.trophies).toEqual({ golem: 1, kraken: 1 });
+    expect(out[3][0]).toContain("Red ribbon");
+    expect(p.look).toBe("hero_f");
+  });
 });

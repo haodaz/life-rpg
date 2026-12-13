@@ -1,5 +1,6 @@
 // Preview a battle card: /api/card?kind=victory (sample data). The line renders the same card per reply.
 import { renderCard } from "@/lib/card";
+import { allow, callerOf } from "@/lib/ratelimit";
 import type { Card } from "@/lib/engine";
 
 export const runtime = "nodejs";
@@ -46,6 +47,7 @@ export async function GET(req: Request) {
 
 // Render a card sent as JSON (the web try-it box uses this to show the same card the phone gets).
 export async function POST(req: Request) {
+  if (!allow("card:" + callerOf(req), 40)) return Response.json({ error: "too many" }, { status: 429 });
   let card: Card;
   try { card = await req.json(); } catch { return Response.json({ error: "bad json" }, { status: 400 }); }
   if (!card || !Array.isArray(card.monsters) || !card.hero || (card.lines && !Array.isArray(card.lines))) return Response.json({ error: "not a card" }, { status: 400 });

@@ -59,7 +59,7 @@ export async function takeTurn(opts: { playerKey: string; text: string; mirror: 
     if (prev?.web && prev.web !== outcome.player.web) await store.set(`hero:${prev.web}`, null);
     if (!outcome.player.web) outcome.player.web = randomBytes(12).toString("base64url");
     await store.set(`hero:${outcome.player.web}`, opts.playerKey);
-    const url = `${siteUrl()}/hero/${outcome.player.web}`;
+    const url = `${siteUrl()}/?h=${outcome.player.web}`; // opens the world in the hero's own room
     for (const r of outcome.replies) r.text = r.text.split(PROFILE_URL).join(url);
   }
   await store.set(key, outcome.player);

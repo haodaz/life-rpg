@@ -617,3 +617,102 @@ export function tavernExterior() {
   for (let y = 0; y < u(2.6); y++) for (let k = 0; k < 4; k++) if ((y * 7 + k * 13) % 5 < 3) g.set(1 + k + Math.round(Math.sin(y / 5) * 2), y, front + 1, y % 4 ? C.leaf : C.leafDark);
   return g;
 }
+
+// ---------- the stairs up, and the hero's own room ----------
+
+/** A wooden staircase climbing toward the back (−z), railing on the open (+x) side. */
+export function staircase(width: number, length: number, rise: number) {
+  const W = u(width), L = u(length), R = u(rise);
+  const g = new VoxelBuilder(W + 2, R + u(0.9), L);
+  const steps = 12;
+  for (let k = 0; k < steps; k++) {
+    const z1 = L - 1 - Math.round((k * L) / steps), z0 = L - Math.round(((k + 1) * L) / steps);
+    const h = Math.round(((k + 1) * R) / steps);
+    g.fillBox(0, 0, z0, W - 1, h - 2, z1, C.woodDark);
+    g.fillBox(0, h - 1, z0, W - 1, h - 1, z1, k % 2 ? C.plank : C.plankAlt);
+    g.fillBox(0, h - 1, z1, W - 1, h - 1, z1, C.woodLight); // nosing
+  }
+  // railing: posts and a sloped handrail
+  for (let z = 0; z < L; z += 6) {
+    const h = Math.round(R * (1 - z / L));
+    g.fillBox(W, Math.max(0, h - 1), z, W + 1, h + u(0.8), z + 1, C.beam);
+  }
+  for (let z = 0; z < L; z++) { const h = Math.round(R * (1 - z / L)) + u(0.8); g.fillBox(W, h, z, W + 1, h + 1, z, C.beamDark); }
+  return g;
+}
+
+export function bed() {
+  const g = new VoxelBuilder(u(1.3), u(1.0), u(2.1));
+  const w = u(1.3), d = u(2.1);
+  g.fillBox(0, 0, 0, w - 1, u(0.35), d - 1, C.woodDark);
+  g.fillBox(0, 0, 0, w - 1, u(0.95), 2, C.wood); // headboard
+  g.fillBox(2, u(0.36), 3, w - 3, u(0.48), d - 2, C.paper); // mattress
+  g.fillBox(3, u(0.49), 4, w - 4, u(0.58), 9, 0xffffff); // pillow
+  g.fillBox(1, u(0.49), 11, w - 2, u(0.55), d - 2, C.cloth); // blanket
+  for (let z = 11; z < d - 2; z += 4) g.fillBox(1, u(0.55), z, w - 2, u(0.55), z, C.clothLight);
+  g.fillBox(1, u(0.2), d - 1, w - 2, u(0.55), d - 1, C.clothDark); // blanket fold over the foot
+  return g;
+}
+
+export function desk() {
+  const g = new VoxelBuilder(u(1.4), u(1.1), u(0.7));
+  const w = u(1.4), d = u(0.7);
+  g.fillBox(0, u(0.72), 0, w - 1, u(0.78), d - 1, C.woodLight);
+  for (const x of [1, w - 3]) g.fillBox(x, 0, 1, x + 1, u(0.72), d - 2, C.woodDark);
+  g.fillBox(w - u(0.5), u(0.4), 1, w - 3, u(0.72), d - 2, C.wood); // drawers
+  g.fillBox(4, u(0.79), 3, 12, u(0.79) + 1, 9, C.paper); // open book
+  g.fillBox(8, u(0.79), 3, 8, u(0.79) + 1, 9, C.ink);
+  g.fillBox(15, u(0.79), 4, 15, u(0.79) + 5, 4, 0xffffff); // quill
+  g.fillBox(w - 6, u(0.79), 3, w - 5, u(0.79) + 3, 4, C.paper); g.set(w - 6, u(0.79) + 4, 3, C.fire1, true); // candle
+  return g;
+}
+
+export function wardrobe() {
+  const g = new VoxelBuilder(u(1.1), u(2.2), u(0.6));
+  const w = u(1.1), h = u(2.2), d = u(0.6);
+  g.fillBox(0, 0, 0, w - 1, h - 1, d - 1, C.wood);
+  g.fillBox(0, h - 2, 0, w - 1, h - 1, d, C.woodDark);
+  g.fillBox(Math.floor(w / 2), 2, d - 1, Math.floor(w / 2), h - 4, d - 1, C.woodDark);
+  for (const x of [Math.floor(w / 2) - 2, Math.floor(w / 2) + 2]) g.fillBox(x, u(1.1), d, x, u(1.2), d, C.gold);
+  return g;
+}
+
+export function chest() {
+  const g = new VoxelBuilder(u(0.9), u(0.6), u(0.55));
+  const w = u(0.9), d = u(0.55);
+  g.fillBox(0, 0, 0, w - 1, u(0.4), d - 1, C.wood);
+  for (let k = 0; k < 4; k++) g.fillBox(0, u(0.4) + k, k > 2 ? 1 : 0, w - 1, u(0.4) + k, d - 1 - (k > 2 ? 1 : 0), C.woodLight);
+  for (const x of [2, w - 3]) g.fillBox(x, 0, d - 1, x, u(0.45), d - 1, C.gold);
+  g.fillBox(Math.floor(w / 2) - 1, u(0.3), d - 1, Math.floor(w / 2) + 1, u(0.38), d - 1, C.goldLight);
+  return g;
+}
+
+/** A gear stand: a wooden mannequin cross where the hero's worn gear is shown. */
+export function gearStand() {
+  const g = new VoxelBuilder(u(0.8), u(1.8), u(0.5));
+  const c = u(0.4);
+  g.fillBox(c - 4, 0, 2, c + 4, 1, 6, C.beamDark);
+  g.fillBox(c - 1, 2, 3, c, u(1.55), 4, C.beam);
+  g.fillBox(c - 8, u(1.3), 3, c + 8, u(1.35), 4, C.beam);
+  return g;
+}
+
+/** The thick base a space stands on, so it reads as a diorama floating over the sky (top at its height). */
+export function plinth(w: number, d: number, h: number, kind: "wood" | "earth") {
+  const W = u(w), D = u(d), H = u(h);
+  const g = new VoxelBuilder(W, H, D);
+  for (let y = 0; y < H; y++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    const edge = x === 0 || z === 0 || x === W - 1 || z === D - 1;
+    if (!edge && y < H - 1) continue; // hollow: only the skin shows
+    let c: number;
+    if (kind === "wood") {
+      c = y >= H - 2 ? C.beamDark : y < 2 ? C.stoneDark : (y % 6 === 0 ? C.beam : ((x + z) % 9 === 0 ? C.beamDark : C.wood));
+      if (y < H * 0.45) c = ((x + z) >> 2) % 2 ? C.stone : C.stoneLight; // stone footing under the timber
+    } else {
+      const band = y / H;
+      c = band > 0.85 ? (((x * 7 + z * 3) % 5) ? C.grass : C.grassDark) : band > 0.6 ? C.dirt : ((((x + z) >> 2) + (y >> 2)) % 3 ? C.stone : C.stoneDark);
+    }
+    g.set(x, y, z, c);
+  }
+  return g;
+}

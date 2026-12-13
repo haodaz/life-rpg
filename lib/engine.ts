@@ -57,6 +57,8 @@ export type Player = {
   feats?: Partial<Record<Stat, number>>; // real wins that raise each attribute
   gear?: Partial<Record<Slot, string>>; // equipped gear ids, one per slot
   web?: string; // secret token for the private hero page (/hero/<token>)
+  trophies?: Partial<Record<Kind, number>>; // monsters defeated, by kind: they hang in the hero's room
+  look?: "hero_m" | "hero_f"; // how the hero appears in the realm
 };
 
 /** Replaced with the player's private hero-page link by the turn runner (it owns the token and the site URL). */
@@ -449,6 +451,7 @@ export type Parsed =
   | { t: "question"; text: string }
   | { t: "name"; name: string }
   | { t: "profile"; reset: boolean }
+  | { t: "look"; to: "hero_m" | "hero_f" | null }
   | { t: "buy"; what: string } | { t: "use"; what: string; target: string | null }
   | { t: "todos"; text: string };
 
@@ -472,6 +475,8 @@ function parse(raw: string): Parsed {
   }
   if (/^(?:profile|my profile|hero page|my page|web|website|link|主页|我的主页|档案|英雄主页|网页|链接)$/.test(l)) return { t: "profile", reset: false };
   if (/^(?:new link|reset link|new profile link|换链接|新链接|重置链接)$/.test(l)) return { t: "profile", reset: true };
+  const lk = l.match(/^(?:look|外观|换外观|形象)\s*([12])?$/);
+  if (lk) return { t: "look", to: lk[1] === "1" ? "hero_m" : lk[1] === "2" ? "hero_f" : null };
   if (LANG_ASK.test(l)) return { t: "lang", to: null };
   if (TO_ZH.test(l)) return { t: "lang", to: "zh" };
   if (TO_EN.test(l)) return { t: "lang", to: "en" };
@@ -653,6 +658,18 @@ export function play(prev: Player | null, id: string, raw: string, ctx: Ctx): Ou
         ),
       });
       return { player: p, replies, intent: "profile" };
+    }
+
+    case "look": {
+      if (!parsed.to) {
+        replies.push({ text: S(p,
+          `${banner("🪞 YOUR LOOK")}\n1. Red headband\n2. Red ribbon\n\nText "look 1" or "look 2". It shows in your room and on your page.`,
+          `${banner("🪞 外观")}\n1. 红头带\n2. 红丝带\n\n发「外观 1」或「外观 2」。你的房间和主页会跟着变。`) });
+        return { player: p, replies, intent: "look-ask" };
+      }
+      p.look = parsed.to;
+      replies.push({ text: S(p, `🪞 Done. You look like a true ${parsed.to === "hero_m" ? "wayfarer" : "ranger"} now.`, "🪞 好了，换上新样子。") });
+      return { player: p, replies, intent: "look" };
     }
 
     case "question": {
@@ -992,6 +1009,7 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
     p.monsters = p.monsters.filter((x) => x.id !== m.id);
     p.reminders = (p.reminders ?? []).filter((r) => r.monsterId !== m.id);
     fallen.push(cardMon(m, true));
+    p.trophies = { ...(p.trophies ?? {}), [m.kind]: (p.trophies?.[m.kind] ?? 0) + 1 };
     feat(p, STAT_OF[m.kind] ?? "dex");
     if (m.steps) feat(p, "wis");
     const verb = offBoard

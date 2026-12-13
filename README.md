@@ -11,6 +11,12 @@ Do the task, text `laundry done`, and you strike: XP, gold, levels. Skip it and 
 Like the text-message games we played before phones had app stores, it is a numbered menu, a shop, a bag, HP bars and pixel battle cards.
 Except every quest is something you actually need to get done.
 
+## The companion world
+
+The website is a small walkable world: you wake in your own room upstairs at the Sleeping Dragon, choose your look, go down to the tavern where the Keeper explains the bargain, and step out into Hearthmoor. People speak first, then show you the quest board, the merchant, the Realm Gate, the wanted posters. Text "profile" to the line and your link opens the world in *your* room, with a trophy for every kind of monster you have really defeated and the gear you wear. The web only shows; only real deeds change it.
+
+Built in code, after the approach of an earlier project: voxel props (`lib/voxel`, `lib/world3d/props.ts`), chibi sprite sheets made from generated turnarounds (`scripts/gen_hero.sh`, `scripts/build_sprite_sheet.mjs`), anime portraits for dialogue scenes.
+
 ## How it works
 
 - `app/api/linq` receives Linq webhooks (Standard Webhooks signature check, 300 s replay guard, dedupe), answers in about 0.1 s, then sends the reply and a battle card image.

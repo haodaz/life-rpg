@@ -5,6 +5,11 @@ import { meshVoxelGrid } from "../voxel/VoxelMesher";
 import { createSpriteStackHandleFromBuffers, type SpriteStackHandle } from "../voxel/VoxelMaterial";
 import type { VoxelBuilder } from "../voxel/VoxelBuilder";
 import * as P from "./props";
+import { GEAR } from "../engine";
+import { KIND_ART, art, type PublicHero } from "../world";
+
+/** The sample room shown before a hero has a profile link: a few trophies so the idea reads at a glance. */
+const SAMPLE_HERO: PublicHero = { name: "Hero", look: "hero_m", level: 3, title: "Squire", slain: 9, streak: 3, trophies: { golem: 3, spirit: 2, hydra: 1, kraken: 1, elemental: 2 }, gear: ["golem", "spirit"] };
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
@@ -15,10 +20,45 @@ type Particles = { pts: THREE.Points; vel: Float32Array; life: Float32Array; spa
 type Wanderer = { a: Actor; target: [number, number] | null; wait: number };
 export type HeroKind = "hero_m" | "hero_f";
 
-export type SpaceId = "tavern" | "square";
+export type SpaceId = "tavern" | "square" | "home";
 export type Hotspot = { id: string; label: string; x: number; z: number; y: number; standX: number; standZ: number; w: number; h: number; d: number; marker?: boolean };
 type Box = { x0: number; z0: number; x1: number; z1: number };
-type SpaceDef = { bounds: Box; blockers: Box[]; hotspots: Hotspot[]; spawn: [number, number]; view: Box; fill: number; viewTop?: number };
+type SpaceDef = { bounds: Box; blockers: Box[]; hotspots: Hotspot[]; spawn: [number, number]; view: Box; fill: number; viewTop?: number; backdrop?: { src: string; mode: 0 | 1 } };
+
+/** A painted backdrop behind the diorama that breathes: a slow zoom and drift, plus drifting clouds (mode 0)
+ *  or floating lantern glow (mode 1). Drawn in clip space, behind everything, so the camera never moves it. */
+const BACKDROP_VS = `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.9999, 1.0); }`;
+const BACKDROP_FS = `
+uniform sampler2D map; uniform float time; uniform float screenAspect; uniform float imgAspect; uniform int mode; uniform vec3 fill;
+varying vec2 vUv;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y); }
+float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int k = 0; k < 5; k++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+void main() {
+  // cover-fit the image, then breathe: a slow zoom and a gentle drift
+  vec2 uv = vUv - 0.5;
+  if (screenAspect > imgAspect) uv.y *= imgAspect / screenAspect; else uv.x *= screenAspect / imgAspect;
+  float zoom = 1.06 + 0.03 * sin(time * 0.21);
+  uv = uv / zoom + vec2(0.012 * sin(time * 0.13), 0.008 * cos(time * 0.17)) + 0.5;
+  vec3 col = texture2D(map, uv).rgb;
+  if (mode == 0) {
+    // drifting cloud wisps in the sky, thinning toward the ground
+    float c = fbm(vec2(uv.x * 3.0 - time * 0.012, uv.y * 5.0));
+    float sky = smoothstep(0.35, 0.95, vUv.y);
+    col = mix(col, vec3(1.0, 0.99, 0.96), smoothstep(0.55, 0.85, c) * 0.35 * sky);
+  } else {
+    // lantern light that swells and fades, and slow motes
+    float glow = fbm(uv * 4.0 + vec2(time * 0.03, -time * 0.02));
+    col *= 0.96 + 0.08 * glow;
+    float m = step(0.995, hash(floor((uv + vec2(0.0, time * 0.004)) * 220.0)));
+    col += vec3(1.0, 0.9, 0.7) * m * 0.25;
+  }
+  // soft vignette into the page colour so the diorama sits inside the picture
+  float v = smoothstep(0.95, 0.35, length(vUv - 0.5) * 1.15);
+  col = mix(fill, col, 0.35 + 0.65 * v);
+  gl_FragColor = vec4(col, 1.0);
+}`;
 
 export type WorldEvents = {
   onHover: (label: string | null, x: number, y: number) => void;
@@ -133,6 +173,7 @@ export class World {
   private parts: Particles[] = [];
   private wanderers: Wanderer[] = [];
   private flameGroup: THREE.Group | null = null;
+  private backdrop: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null = null;
   private follow = false;
   private half = { hw: 1, hh: 1 };
   private camAt = new THREE.Vector3();
@@ -169,19 +210,48 @@ export class World {
   go(space: SpaceId, from?: string) {
     this.space = space;
     this.clear();
-    this.def = space === "tavern" ? this.buildTavern() : this.buildSquare();
+    this.def = space === "tavern" ? this.buildTavern() : space === "home" ? this.buildHome() : this.buildSquare();
     this.scene.background = new THREE.Color(this.def.fill);
+    this.setBackdrop(this.def.backdrop, this.def.fill);
     this.hero = this.addActor(`chr_${this.heroKind}`);
     this.heroShadow = shadowBlob(0.42);
     this.root.add(this.heroShadow);
     let [sx, sz] = this.def.spawn;
     if (from === "door" && space === "square") [sx, sz] = [0, -2.4];
     if (from === "door" && space === "tavern") [sx, sz] = [3.4, -2.6];
+    if (from === "stairs" && space === "tavern") [sx, sz] = [-3.4, -1.25];
+    if (from === "stairs" && space === "home") [sx, sz] = [1.9, -2.0];
     this.hero.mesh.position.set(sx, 0.07, sz);
     this.path = [];
     this.pending = null;
     this.resize();
     this.setGuide(this.guideId);
+  }
+
+  private setBackdrop(b: SpaceDef["backdrop"], fill: number) {
+    if (!b) { if (this.backdrop) this.backdrop.visible = false; return; }
+    if (!this.backdrop) {
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: BACKDROP_VS, fragmentShader: BACKDROP_FS, depthTest: false, depthWrite: false,
+        uniforms: { map: { value: null }, time: { value: 0 }, screenAspect: { value: 1 }, imgAspect: { value: 16 / 9 }, mode: { value: 0 }, fill: { value: new THREE.Color() } },
+      });
+      this.backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+      this.backdrop.frustumCulled = false;
+      this.backdrop.renderOrder = -10;
+      this.scene.add(this.backdrop);
+    }
+    const u = this.backdrop.material.uniforms;
+    u.mode.value = b.mode;
+    (u.fill.value as THREE.Color).set(fill);
+    this.backdrop.visible = false;
+    new THREE.TextureLoader().loadAsync(b.src).then((tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const old = u.map.value as THREE.Texture | null;
+      u.map.value = tex;
+      u.imgAspect.value = tex.image.width / tex.image.height;
+      old?.dispose();
+      if (this.backdrop) this.backdrop.visible = true;
+    });
   }
 
   // ---------- guide (onboarding) ----------
@@ -317,6 +387,7 @@ export class World {
 
   private buildTavern(): SpaceDef {
     const W = 10, D = 8;
+    this.place(P.plinth(W + 0.3, D + 0.3, 0.6, "wood"), 0, -0.6, 0);
     this.place(P.tavernShell(W, D, 4), 0, 0, 0);
     this.place(P.rug(3.4, 2.6), -0.6, 0.0625, 0.9);
     this.place(P.fireplace(), -2.4, 0.0625, -3.4);
@@ -330,6 +401,7 @@ export class World {
     this.place(P.barrel(), 4.3, 0.0625, 1.1);
     this.place(P.barrel(), 3.6, 0.0625, 0.6);
     this.place(P.hearthApron(2.6, 0.9), -2.4, 0.0625, -2.45);
+    this.place(P.staircase(0.8, 3.0, 2.6), -4.45, 0.0625, -2.4);
     this.place(P.banner(), -0.9, 1.9, -3.86);
     this.place(P.banner(0x7d9c6c, 0x5f7d52), 2.95, 2.3, -3.86);
     this.place(P.shieldDecor(), -4.86, 2.1, 1.0, Math.PI / 2);
@@ -353,7 +425,7 @@ export class World {
     this.place(P.plant(), 4.45, 0.0625, 3.4);
     this.lights(0xfff0d6, 0xfff6e8, 0xc99a6b, [-2.4, 0.9, -2.7]);
     this.npc("chr_keeper", -0.15, -2.35, [0, 2], 1.1);
-    this.npc("chr_merchant", -4.0, -0.6, [0, 2], 0.8);
+    this.npc("chr_merchant", -3.75, -0.05, [0, 2], 0.8);
     this.npc("chr_dragon", -2.4, -2.45, [0, 1], 0.55, PX * 0.75);
     this.npc("chr_clerk", -3.35, 2.05, [0, 0, 0, 2], 0.5);
     this.npc("chr_baker", 2.05, 2.55, [0, 0, 2], 0.6);
@@ -362,7 +434,8 @@ export class World {
     const hs: Hotspot[] = [
       { id: "keeper", label: "The Keeper", x: -0.15, z: -2.35, y: 0, standX: -0.15, standZ: -1.3, w: 1.0, h: 2.2, d: 0.8, marker: true },
       { id: "board", label: "Quest board", x: 0.2, z: -3.75, y: 1.3, standX: 0.2, standZ: -2.9, w: 1.9, h: 1.5, d: 0.5 },
-      { id: "merchant", label: "Merchant", x: -4.0, z: -0.6, y: 0, standX: -3.0, standZ: -0.4, w: 1.2, h: 1.8, d: 1.0 },
+      { id: "merchant", label: "Merchant", x: -3.75, z: -0.05, y: 0, standX: -2.85, standZ: 0.2, w: 1.2, h: 1.8, d: 1.0 },
+      { id: "stairs", label: "Upstairs: your room", x: -4.45, z: -2.4, y: 0, standX: -3.45, standZ: -1.15, w: 1.0, h: 2.6, d: 3.0 },
       { id: "dragon", label: "Ember, the little dragon", x: -2.4, z: -2.45, y: 0, standX: -1.5, standZ: -1.75, w: 1.2, h: 1.0, d: 0.7 },
       { id: "baker", label: "Marta the baker", x: 2.05, z: 2.55, y: 0, standX: 2.75, standZ: 3.25, w: 0.9, h: 2.0, d: 0.8 },
       { id: "hearth", label: "The hearth", x: -2.4, z: -3.35, y: 0.6, standX: -2.4, standZ: -1.7, w: 2.3, h: 2.6, d: 0.8 },
@@ -376,18 +449,102 @@ export class World {
       blockers: [
         { x0: -3.6, z0: -4, x1: -1.2, z1: -2.85 }, { x0: 0.3, z0: -2.8, x1: 3.2, z1: -1.8 }, { x0: 0.6, z0: -4, x1: 2.9, z1: -2.8 },
         { x0: -3.3, z0: 0.7, x1: -1.9, z1: 2.1 }, { x0: 0.5, z0: 1.2, x1: 1.9, z1: 2.6 }, { x0: 3.2, z0: -0.2, x1: 4.8, z1: 1.6 },
-        { x0: -4.6, z0: -1.1, x1: -3.5, z1: -0.1 }, { x0: -4.8, z0: 3.0, x1: -4.0, z1: 3.9 }, { x0: 4.0, z0: 3.0, x1: 4.8, z1: 3.9 },
+        { x0: -4.3, z0: -0.45, x1: -3.2, z1: 0.35 }, { x0: -4.95, z0: -3.95, x1: -3.95, z1: -0.85 }, { x0: -4.8, z0: 3.0, x1: -4.0, z1: 3.9 }, { x0: 4.0, z0: 3.0, x1: 4.8, z1: 3.9 },
         { x0: 3.6, z0: -1.6, x1: 4.8, z1: -0.6 }, { x0: 4.1, z0: -3.7, x1: 4.8, z1: -2.0 }, { x0: -4.8, z0: 0.4, x1: -4.1, z1: 2.4 }, { x0: -3.8, z0: 1.7, x1: -2.9, z1: 2.5 }, { x0: 1.6, z0: 2.2, x1: 2.5, z1: 2.9 },
       ],
       hotspots: hs,
       spawn: [-0.4, 2.4],
       view: { x0: -5.2, z0: -4.2, x1: 5.2, z1: 4.2 },
       fill: 0xf4ecd8,
+      backdrop: { src: "/art/bg-square.jpg", mode: 0 }, // the world outside the cut-away room
     };
+  }
+
+  // ---------- the hero's own room, upstairs ----------
+
+  profile: PublicHero | null = null;
+  setProfile(p: PublicHero | null) { this.profile = p; }
+
+  private buildHome(): SpaceDef {
+    const hero = this.profile ?? SAMPLE_HERO;
+    this.place(P.plinth(7.3, 6.3, 0.6, "wood"), 0, -0.6, 0);
+    this.place(P.tavernShell(7, 6, 3.6), 0, 0, 0);
+    this.place(P.rug(2.6, 2.0), 0.3, 0.0625, 0.3);
+    this.place(P.bed(), -2.6, 0.0625, -1.9);
+    this.place(P.chest(), -2.2, 0.0625, -0.5);
+    this.place(P.desk(), -3.15, 0.0625, 0.6, Math.PI / 2);
+    this.place(P.stool(), -2.45, 0.0625, 0.6);
+    this.place(P.wardrobe(), -3.15, 0.0625, 2.2, Math.PI / 2);
+    this.place(P.gearStand(), 0.4, 0.0625, -2.6);
+    this.place(P.plant(), 3.0, 0.0625, 2.5);
+    this.place(P.banner(), 2.9, 1.6, -2.86);
+    this.place(P.sconce(), -0.3, 1.7, -2.84);
+    this.place(P.candle(), -3.05, 0.86, 0.2);
+    this.lights(0xfff0d6, 0xfff6e8, 0xc99a6b);
+    this.lightShaft(-3.35, -1.45);
+    this.lightShaft(-3.35, 0.85);
+    this.dustFx(-3.2, 3.2, -2.8, 2.8);
+    // trophies: one framed portrait per kind of monster defeated, hung over the bed
+    const kinds = Object.entries(hero.trophies).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k]) => k);
+    kinds.forEach((k, i) => this.frame(art(KIND_ART[k] ?? "monster-shade"), -3.0 + (i % 6) * 0.6, 2.95 - Math.floor(i / 6) * 0.68, -2.86));
+    // worn gear shows on the stand
+    const icons: [number, number][] = [[0, 1.75], [0, 1.25], [-0.42, 1.32], [0.42, 1.32], [0, 0.85]];
+    hero.gear.slice(0, 5).forEach((id, i) => { const g = GEAR[id]; if (g) this.icon(g.emoji, 0.4 + icons[i][0], icons[i][1], -2.45); });
+    const hs: Hotspot[] = [
+      { id: "trophies", label: `Trophies (${kinds.length})`, x: -1.5, z: -2.85, y: 1.8, standX: -1.2, standZ: -0.3, w: 3.8, h: 1.6, d: 0.3 },
+      { id: "gear", label: "Your gear", x: 0.4, z: -2.6, y: 0, standX: 0.4, standZ: -1.6, w: 1.0, h: 2.0, d: 0.6 },
+      { id: "wardrobe", label: "Wardrobe & mirror", x: -3.15, z: 2.2, y: 0, standX: -2.2, standZ: 2.2, w: 0.7, h: 2.3, d: 1.2 },
+      { id: "desk", label: "Your journal", x: -3.15, z: 0.6, y: 0, standX: -2.1, standZ: 1.1, w: 0.8, h: 1.1, d: 1.5 },
+      { id: "bed", label: "Your bed", x: -2.6, z: -1.9, y: 0, standX: -1.6, standZ: -1.9, w: 1.4, h: 1.0, d: 2.2 },
+      { id: "downstairs", label: "Downstairs to the tavern", x: 1.9, z: -2.85, y: 0, standX: 1.9, standZ: -2.1, w: 1.2, h: 2.4, d: 0.4 },
+    ];
+    hs.forEach((h) => this.spot(h));
+    return {
+      bounds: { x0: -3.2, z0: -2.3, x1: 3.2, z1: 2.7 },
+      blockers: [
+        { x0: -3.4, z0: -3.0, x1: -1.85, z1: -0.75 }, { x0: -2.75, z0: -0.85, x1: -1.65, z1: -0.2 }, { x0: -3.5, z0: -0.15, x1: -2.65, z1: 1.35 },
+        { x0: -3.5, z0: 1.6, x1: -2.8, z1: 2.8 }, { x0: -0.05, z0: -3.0, x1: 0.85, z1: -2.2 }, { x0: 2.7, z0: 2.2, x1: 3.4, z1: 2.9 },
+      ],
+      hotspots: hs,
+      spawn: [0.3, 0.6],
+      view: { x0: -3.7, z0: -3.2, x1: 3.7, z1: 3.2 },
+      viewTop: 3.4,
+      fill: 0xf3ecd9,
+      backdrop: { src: "/art/bg-square.jpg", mode: 0 },
+    };
+  }
+
+  /** A framed picture on a wall (front at +z). */
+  private frame(src: string, x: number, y: number, z: number) {
+    const border = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.6), new THREE.MeshBasicMaterial({ color: 0xc99630 }));
+    border.position.set(x, y, z);
+    this.root.add(border);
+    const tex = new THREE.TextureLoader().load(src);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.5), new THREE.MeshBasicMaterial({ map: tex }));
+    pic.position.set(x, y, z + 0.01);
+    this.root.add(pic);
+  }
+
+  /** An emoji drawn to a little canvas and stood up facing the camera (gear on the stand). */
+  private icon(emoji: string, x: number, y: number, z: number) {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 64;
+    const ctx = cv.getContext("2d")!;
+    ctx.font = "52px serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(emoji, 32, 36);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.1 }));
+    m.position.set(x, y, z);
+    m.rotation.y = YAW;
+    m.renderOrder = 3;
+    this.root.add(m);
   }
 
   private buildSquare(): SpaceDef {
     const W = 14, D = 12;
+    this.place(P.plinth(W + 0.2, D + 0.2, 1.1, "earth"), 0, -1.1, 0);
     this.place(P.groundPatch(W, D), 0, 0, 0);
     this.place(P.tavernExterior(), 0, 0.0625, -5.0);
     this.smokeFx(2.0, 4.75, -5.75);
@@ -437,7 +594,8 @@ export class World {
       spawn: [0, -2.6],
       view: { x0: -7, z0: -6, x1: 7, z1: 6 },
       viewTop: 5.0,
-      fill: 0xdcebd0,
+      fill: 0xf3ecd9,
+      backdrop: { src: "/art/bg-square.jpg", mode: 0 },
     };
   }
 
@@ -565,6 +723,12 @@ export class World {
     // billboards face the camera around Y
     for (const a of this.actors) a.mesh.rotation.y = YAW;
     if (this.follow) this.aim();
+    if (this.backdrop) {
+      const u = this.backdrop.material.uniforms;
+      u.time.value = t;
+      const sz = this.renderer.getSize(new THREE.Vector2());
+      u.screenAspect.value = sz.x / Math.max(1, sz.y);
+    }
     this.composer.render();
   };
 
@@ -620,9 +784,12 @@ export class World {
     const m = 1.02;
     const ccx = (minX + maxX) / 2, ccy = (minY + maxY) / 2;
     // Narrow screens: zoom in and let the camera follow the hero instead of shrinking the whole room.
-    this.follow = aspect < 0.9;
+    // The camera follows the hero, closer than the whole room (more on narrow screens).
+    this.follow = true;
     if (this.follow) {
-      this.half = { hw: (bw / 2) / 1.75, hh: (bw / 2) / 1.75 / aspect };
+      const zoomIn = aspect < 0.9 ? 1.45 : 1.25;
+      const fit = Math.max(bw / 2, (bh / 2) * aspect); // half-width that would fit the whole space
+      this.half = { hw: fit / zoomIn, hh: fit / zoomIn / aspect };
       const hp = this.hero?.mesh.position;
       if (hp) this.camAt.set(hp.x, 0.9, hp.z);
       this.aim(true);
@@ -772,7 +939,9 @@ export class World {
   /** Follow mode: keep the hero near the middle of the screen. */
   private aim(snap = false) {
     const hp = this.hero.mesh.position;
-    const want = new THREE.Vector3(hp.x, 0.9, hp.z);
+    // keep the frame inside the space: follow the hero, but stop short of the edges
+    const v = this.def.view, mx = (v.x1 - v.x0) * 0.22, mz = (v.z1 - v.z0) * 0.22;
+    const want = new THREE.Vector3(Math.max(v.x0 + mx, Math.min(v.x1 - mx, hp.x)), 0.9, Math.max(v.z0 + mz, Math.min(v.z1 - mz, hp.z)));
     if (snap) this.camAt.copy(want); else this.camAt.lerp(want, 0.08);
     const off = new THREE.Vector3(Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH));
     this.camera.position.copy(this.camAt).addScaledVector(off, 30);
