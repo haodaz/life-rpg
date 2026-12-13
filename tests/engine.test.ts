@@ -452,3 +452,36 @@ describe("the hearth board", () => {
     expect(r.replies[0].text).toContain(RANK_LINE);
   });
 });
+
+describe("plan my day and counsel (pass)", () => {
+  const ctx = { now: new Date("2026-12-13T17:00:00Z"), rng: () => 0.5, unlockWord: "ember42" };
+  it("plans three in order: today's trap, the quickest win, one head off the heaviest", () => {
+    let o = play(null, "plan", "START", ctx);
+    o = play(o.player, "plan", "plan", ctx);
+    expect(o.replies[0].text).toContain("Hearthkeeper Pass");
+    o = play(o.player, "plan", "unlock ember42", ctx);
+    o = play(o.player, "plan", "laundry at 7pm, call mom, tax form", ctx);
+    o = play(o.player, "plan", "yes", ctx);
+    o = play(o.player, "plan", "plan", ctx);
+    const t = o.replies[0].text;
+    expect(t).toContain("TODAY'S PLAN");
+    expect(t.indexOf("Laundry Golem")).toBeLessThan(t.indexOf("Spirit of Missing"));
+    expect(t.indexOf("Spirit of Missing")).toBeLessThan(t.indexOf("Tax Hydra"));
+    expect(t).toContain('text "hit tax');
+  });
+  it("counsel is for pass holders and leaves a line for the server", async () => {
+    const { COUNSEL_LINE } = await import("../lib/engine");
+    let o = play(null, "c", "START", ctx);
+    o = play(o.player, "c", "talk I'm so tired today", ctx);
+    expect(o.replies[0].text).toContain("Hearthkeeper Pass");
+    o = play(o.player, "c", "unlock ember42", ctx);
+    o = play(o.player, "c", "talk I'm so tired today", ctx);
+    expect(o.replies[0].text).toBe(COUNSEL_LINE);
+  });
+  it("recognises a crisis in English and Chinese", async () => {
+    const { isCrisis } = await import("../lib/counsel");
+    expect(isCrisis("honestly I want to die")).toBe(true);
+    expect(isCrisis("我真的不想活了")).toBe(true);
+    expect(isCrisis("laundry is killing me lol")).toBe(false);
+  });
+});

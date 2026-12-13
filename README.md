@@ -21,7 +21,7 @@ Built in code, after the approach of an earlier project: voxel props (`lib/voxel
 
 ## The Hearthkeeper Pass
 
-A one-time $3 full version (Stripe payment link on the merchant's page; the receipt shows a word you text to the line as "unlock <word>"). It adds a hearthling pet that hatches and grows only with real wins (`lib/pet.ts`) and expeditions, seven-day chapters advanced one stage per day with a real win (`lib/expedition.ts`). The game itself, everything a judge or new player meets, stays free.
+A one-time $3 full version (Stripe payment link on the merchant's page; the receipt shows a word you text to the line as "unlock <word>"). It adds a hearthling pet that hatches and grows only with real wins (`lib/pet.ts`) expeditions, seven-day chapters advanced one stage per day with a real win (`lib/expedition.ts`), "plan" (today's three quests in order) and "talk" (the Keeper's counsel, `lib/counsel.ts`). Any message that sounds like a crisis, from any player, gets a fixed careful reply pointing to real people, never a monster or a model's improvisation. The game itself, everything a judge or new player meets, stays free.
 
 ## How it works
 

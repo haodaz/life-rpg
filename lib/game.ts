@@ -1,9 +1,10 @@
 // One turn end to end: load the hero, fetch model steps if needed, play, save, mirror.
 // Shared by the Linq webhook and /api/brain. Also the clock that springs traps and sends morning reports.
 import { randomBytes } from "node:crypto";
-import { RANK_LINE, dayKey, title as titleOf, xpIntoLevel as xpInto } from "./engine";
+import { COUNSEL_LINE, RANK_LINE, dayKey, title as titleOf, xpIntoLevel as xpInto } from "./engine";
 import { epithet, weekKey, type BoardRow } from "./hearthboard";
 import { RACES } from "./heroes";
+import { crisisReply, isCrisis, keeperCounsel } from "./counsel";
 import { PROFILE_URL, morningReport, play, ruleIntent, splitTodos, todoPreview, trapMessage, type Outcome, type Player, type Reply } from "./engine";
 import { understand } from "./understand";
 import { parseWhen } from "./when";
@@ -69,7 +70,11 @@ export async function takeTurn(opts: { playerKey: string; text: string; mirror: 
   // When the rules would read the message as new to-dos or a question, let the model say what it means
   // (free-form lists, any language, questions that must not become monsters). Falls back to the rules.
   const rule = ruleIntent(opts.text);
-  const got = rule === "todos" || rule === "question" ? await understand(opts.text, prev) : null;
+  // A message that sounds like a crisis never becomes a monster or a model's improvisation, for any player.
+  const crisis = isCrisis(opts.text) && rule !== "counsel";
+  const got = crisis
+    ? { intent: { t: "question" as const, text: "" }, answer: crisisReply(prev?.lang === "zh" || /[\u3400-\u9fff]/.test(opts.text)) }
+    : rule === "todos" || rule === "question" ? await understand(opts.text, prev) : null;
 
   // Big new monsters get model-written steps, fetched in parallel, capped at a few seconds.
   const steps = new Map<string, string[]>();
@@ -92,6 +97,14 @@ export async function takeTurn(opts: { playerKey: string; text: string; mirror: 
     await store.set(`hero:${outcome.player.web}`, opts.playerKey);
     const url = `${siteUrl()}/?h=${outcome.player.web}`; // opens the world in the hero's own room
     for (const r of outcome.replies) r.text = r.text.split(PROFILE_URL).join(url);
+  }
+  if (outcome.intent === "counsel" && got === null) {
+    const zh = outcome.player.lang === "zh" || /[\u3400-\u9fff]/.test(opts.text);
+    const said = opts.text.replace(/^\s*\S+[\s,:：，]+/, "");
+    const body = isCrisis(said) ? crisisReply(zh) : ((await keeperCounsel(said, outcome.player)) ?? (zh
+      ? "守炉人往你杯里添了热茶。「先坐一会儿。等你准备好了，挑任务板上最小的那件，只做两分钟就好。」"
+      : "The Keeper tops up your tea. \"Sit a while. When you're ready, pick the smallest thing on your board and give it two minutes. That's all.\""));
+    for (const r of outcome.replies) r.text = r.text.split(COUNSEL_LINE).join(body);
   }
   if (outcome.intent === "rank") {
     const zh = outcome.player.lang === "zh";

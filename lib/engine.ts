@@ -75,6 +75,8 @@ export type Player = {
 export const PROFILE_URL = "{{PROFILE_URL}}";
 /** Replaced by the turn runner with this hero's place on the Hearth Board (it can read the other heroes). */
 export const RANK_LINE = "{{RANK_LINE}}";
+/** Replaced by the turn runner with the Keeper's counsel (a model reply, or a fixed careful one in a crisis). */
+export const COUNSEL_LINE = "{{COUNSEL_LINE}}";
 
 // ---------- gear: monsters drop it, the hero wears it ----------
 
@@ -467,7 +469,7 @@ export type Parsed =
   | { t: "name"; name: string }
   | { t: "profile"; reset: boolean }
   | { t: "look"; to: "hero_m" | "hero_f" | null; style?: HeroStyle | null; words?: string }
-  | { t: "rank" } | { t: "unlock"; word: string } | { t: "pet"; name?: string } | { t: "expedition"; fresh: boolean }
+  | { t: "rank" } | { t: "plan" } | { t: "counsel"; text: string } | { t: "unlock"; word: string } | { t: "pet"; name?: string } | { t: "expedition"; fresh: boolean }
   | { t: "buy"; what: string } | { t: "use"; what: string; target: string | null }
   | { t: "todos"; text: string };
 
@@ -500,6 +502,9 @@ function parse(raw: string): Parsed {
   if (/^(?:pet|my pet|hearthling|宠物|我的宠物|炉灵)$/.test(l)) return { t: "pet" };
   if (/^(?:expedition|expeditions|adventure|远征|探险)$/.test(l)) return { t: "expedition", fresh: false };
   if (/^(?:rank|ranking|leaderboard|hearth board|top|排名|排行榜|榜单)$/.test(l)) return { t: "rank" };
+  if (/^(?:plan|plan my day|today'?s plan|what first|规划|今天做什么|今日计划|排一下)$/.test(l)) return { t: "plan" };
+  const tk = raw.trim().match(/^(?:talk|keeper|counsel|vent|倾诉|聊聊|谈心|守炉人)[\s,:：，]+([\s\S]{2,500})$/i);
+  if (tk) return { t: "counsel", text: tk[1].trim() };
   if (/^(?:new expedition|next expedition|新远征|下一章)$/.test(l)) return { t: "expedition", fresh: true };
   const lw = l.match(/^(?:look|外观)\s+([a-z][a-z\s-]{2,80})$/);
   if (lw) return { t: "look", to: null, style: parseLook(lw[1]), words: lw[1] };
@@ -739,6 +744,28 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
     case "rank": {
       replies.push({ text: `${banner(S(p, "THE HEARTH BOARD", "炉光榜"))}\n${RANK_LINE}` });
       return { player: p, replies, intent: "rank" };
+    }
+
+    case "plan": {
+      if (!p.full) {
+        replies.push({ text: S(p, "Plan my day comes with the Hearthkeeper Pass (the full version): the Keeper picks today's best three quests and puts them in order for you.", "「今日规划」随守炉人通行证（完整版）开放：守炉人从任务板里挑出今天最该做的三件，替你排好顺序。") });
+        return { player: p, replies, intent: "plan-none" };
+      }
+      if (!p.monsters.length) {
+        replies.push({ text: S(p, "Your board is clear, Hero. Text me today's quests and I'll plan them.", "任务板是空的，英雄。把今天的任务发给我，我来排。") });
+        return { player: p, replies, intent: "plan" };
+      }
+      replies.push({ text: planText(p, ctx) });
+      return { player: p, replies, intent: "plan" };
+    }
+
+    case "counsel": {
+      if (!p.full) {
+        replies.push({ text: S(p, "The Keeper's counsel comes with the Hearthkeeper Pass (the full version): when you're tired or stuck, a few warm words and one tiny next step.", "「守炉人谈心」随守炉人通行证（完整版）开放：累了、卡住了的时候，几句暖心的话，外加一小步。") });
+        return { player: p, replies, intent: "counsel-none" };
+      }
+      replies.push({ text: COUNSEL_LINE });
+      return { player: p, replies, intent: "counsel" };
     }
 
     case "expedition": {
@@ -1193,6 +1220,30 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
   const shown = fallen.length ? [...fallen, ...p.monsters.map((m) => cardMon(m))] : targets.map((m) => cardMon(m));
   replies.push({ text: lines.join("\n"), effect, card: card(p, fallen.length ? "victory" : "encounter", bannerText, shown) });
   return { player: p, replies, intent: action };
+}
+
+/**
+ * Today's three, in order: a trap that springs today first (it will text you anyway), then the quickest win to
+ * warm up, then one head off the heaviest monster. Each comes with the exact words to text.
+ */
+function planText(p: Player, ctx: Ctx): string {
+  const today = dayKey(ctx.now, p.tz);
+  const traps = new Map((p.reminders ?? []).filter((r) => r.monsterId !== null && r.kind !== "focus" && dayKey(new Date(r.at), p.tz) === today).map((r) => [r.monsterId!, r.at]));
+  const picked: { m: Monster; why: string; say: string }[] = [];
+  const take = (m: Monster | undefined, why: string, say: string) => { if (m && !picked.some((x) => x.m.id === m.id)) picked.push({ m, why, say }); };
+  const trapped = [...p.monsters].filter((m) => traps.has(m.id)).sort((a, b) => traps.get(a.id)!.localeCompare(traps.get(b.id)!))[0];
+  if (trapped) take(trapped, S(p, `your trap springs at ${clock(new Date(traps.get(trapped.id)!), p.tz)}`, `陷阱${clockZh(new Date(traps.get(trapped.id)!), p.tz)}触发`), `${shortName(trapped)} done`);
+  const easy = [...p.monsters].filter((m) => !picked.some((x) => x.m.id === m.id)).sort((a, b) => a.level - b.level)[0];
+  take(easy, S(p, "the quickest win, to warm up", "最快的一仗，先热身"), `${shortName(easy ?? p.monsters[0])} done`);
+  const heavy = [...p.monsters].filter((m) => !picked.some((x) => x.m.id === m.id)).sort((a, b) => b.level - a.level)[0];
+  if (heavy) {
+    const step = heavy.steps?.[heavy.cut ?? 0];
+    take(heavy, step ? S(p, `just one head: ${step}`, `只砍一个头：${step}`) : S(p, "the big one, while you're warm", "趁热打这只大的"), step ? `hit ${shortName(heavy)}` : `${shortName(heavy)} done`);
+  }
+  const rows = picked.slice(0, 3).map((x, i) => S(p, `${i + 1}. ${tag(p, x.m)}, ${x.why}\n    text "${x.say}"`, `${i + 1}. ${tag(p, x.m)}，${x.why}\n    发「${x.say}」`));
+  return S(p,
+    `${banner("TODAY'S PLAN")}\nThe Keeper spreads your board on the table. "Three for today, Hero, in this order:"\n${rows.join("\n")}\n\n"Three is plenty. Anything more is a bonus."`,
+    `${banner("今日规划")}\n守炉人把你的任务板摊在桌上：「今天就这三件，英雄，按这个顺序：」\n${rows.join("\n")}\n\n「三件就够了，多做的都是额外的奖励。」`);
 }
 
 /** About a third of victories drop the monster's gear (more for big ones). Better gear is worn at once; a spare is sold. */

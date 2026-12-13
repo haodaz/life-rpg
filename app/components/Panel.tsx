@@ -159,7 +159,7 @@ function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero:
           {/* the paid full version lives here, with the merchant, never on the way to START */}
           <div className="pass">
             <div className="pass-head"><Icon name="flame" size={22} /> <b>Hearthkeeper Pass</b> <span>$3, once</span></div>
-            <p>The full version. A hearthling egg hatches by your fire on your next real win and grows only as you do. Expeditions open: seven-day chapters where every day you win something real takes you one stage deeper, ending at a boss made of the quest you put off longest. Every full-version feature that follows is included.</p>
+            <p>The full version. A hearthling egg hatches by your fire on your next real win and grows only as you do. Expeditions open: seven-day chapters where every day you win something real takes you one stage deeper, ending at a boss made of the quest you put off longest. Text &quot;plan&quot; and the Keeper orders your day; text &quot;talk&quot; when you are tired or stuck. Every feature that follows is included.</p>
             <div className="pass-row">
               <a className="cta small" href={PASS_LINK} target="_blank" rel="noopener noreferrer">Get the pass</a>
               <span>The receipt shows a word: text &quot;unlock&quot; and that word to the line.</span>
