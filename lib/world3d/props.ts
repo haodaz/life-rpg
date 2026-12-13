@@ -796,3 +796,140 @@ export function archway(span: number, H: number) {
   for (let y = h - u(0.66); y < h - u(0.42); y++) for (let z = (S >> 1) - 4; z < (S >> 1) + 4; z++) g.set(3, y, z, C.gold);
   return g;
 }
+
+// ---------- the cellar under the kitchen ----------
+
+/**
+ * The cellar: big pale stone flags, and two stone walls (back −z, left −x) of coursed blocks with a low vault of
+ * timber ribs on top. Light stone keeps it in the same parchment tone as the rooms above.
+ */
+export function cellarShell(w: number, d: number, H: number) {
+  const W = u(w), D = u(d), h = u(H);
+  const g = new VoxelBuilder(W, h, D);
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    const row = z >> 3, seam = z % 8 === 0 || (x + row * 5) % 12 === 0;
+    const k = (((x + row * 5) / 12 | 0) * 7 + row * 11) % 4;
+    g.set(x, 0, z, seam ? C.cobbleGap : [C.stoneLight, C.cobble, C.stone, mixC(C.stoneLight, C.cobbleAlt, 0.5)][k]);
+  }
+  const block = (a: number, y: number) => {
+    const course = y >> 2, off = course % 2 ? 6 : 0;
+    if (y % 4 === 0 || (a + off) % 12 === 0) return C.cobbleGap;
+    const k = (((a + off) / 12 | 0) * 5 + course * 3) % 4;
+    return [C.stoneLight, C.stone, C.cobble, mixC(C.stone, C.stoneDark, 0.25)][k];
+  };
+  for (let y = 1; y < h; y++) {
+    for (let x = 0; x < W; x++) for (let z = 0; z < 2; z++) g.set(x, y, z, x % u(2) < 3 && y > h - u(0.9) ? C.beamDark : y > h - 3 ? C.beam : block(x, y));
+    for (let z = 0; z < D; z++) for (let x = 0; x < 2; x++) g.set(x, y, z, z % u(2) < 3 && y > h - u(0.9) ? C.beamDark : y > h - 3 ? C.beam : block(z, y));
+  }
+  // a little barred window high on the back wall: daylight from the yard
+  for (let y = h - u(1.25); y < h - u(0.75); y++) for (let x = u(w * 0.62); x < u(w * 0.62) + u(0.8); x++) {
+    const bar = (x - u(w * 0.62)) % 4 === 1;
+    g.set(x, y, 0, bar ? C.metal : C.glassLight); g.set(x, y, 1, bar ? C.metal : C.glass);
+  }
+  return g;
+}
+
+/** A trapdoor flush with the floor: planks, two iron straps and a ring. */
+export function trapdoor() {
+  const S = u(0.9);
+  const g = new VoxelBuilder(S, 1, S);
+  for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+    const edge = x === 0 || z === 0 || x === S - 1 || z === S - 1;
+    const strap = z === 3 || z === S - 4;
+    g.set(x, 0, z, edge ? C.beamDark : strap ? C.stoneDark : x % 4 === 0 ? C.woodDark : C.wood);
+  }
+  g.fillBox((S >> 1) - 1, 0, (S >> 1) - 1, (S >> 1) + 1, 0, (S >> 1) + 1, C.gold);
+  return g;
+}
+
+/** A ladder leaning up to the hatch (rails along y, rungs along x). */
+export function ladder(H: number) {
+  const W = u(0.6), h = u(H);
+  const g = new VoxelBuilder(W, h, 3);
+  for (let y = 0; y < h; y++) { g.set(0, y, 1, C.woodDark); g.set(1, y, 1, C.woodDark); g.set(W - 1, y, 1, C.woodDark); g.set(W - 2, y, 1, C.woodDark); }
+  for (let y = 4; y < h; y += 6) for (let x = 2; x < W - 2; x++) { g.set(x, y, 1, C.wood); g.set(x, y, 2, C.wood); }
+  return g;
+}
+
+/** Shelves of glass jars, each holding a softly glowing captured monster. */
+export function jarShelf(len: number) {
+  const g = new VoxelBuilder(u(len), u(2.2), u(0.5));
+  const w = u(len), d = u(0.5);
+  for (const y of [u(0.1), u(0.8), u(1.5)]) g.fillBox(0, y, 0, w - 1, y + 1, d - 1, C.woodDark);
+  g.fillBox(0, 0, 0, 1, u(2.1), d - 1, C.beamDark);
+  g.fillBox(w - 2, 0, 0, w - 1, u(2.1), d - 1, C.beamDark);
+  const glow = [0x9fe0b8, 0xd8a8ff, 0xffc98a, 0x9fd8ff, 0xffa8b8];
+  let i = 0;
+  for (const y of [u(0.1) + 2, u(0.8) + 2, u(1.5) + 2]) for (let x = 3; x < w - 5; x += 6) {
+    const c = glow[(i++ * 3) % glow.length];
+    for (let yy = 0; yy < 7; yy++) for (let xx = 0; xx < 4; xx++) for (let zz = 2; zz < 6; zz++) {
+      const rim = xx === 0 || xx === 3 || zz === 2 || zz === 5;
+      if (yy === 6) g.set(x + xx, y + yy, zz, C.woodLight); // lid
+      else if (rim) g.set(x + xx, y + yy, zz, mixC(C.glass, c, 0.45));
+      else g.set(x + xx, y + yy, zz, mixC(c, C.ink, 0.15), yy === 3 && xx === 1 && zz === 3); // one glowing eye-spark
+    }
+  }
+  return g;
+}
+
+/** The Keeper's great cask on its cradle, a brass tap glowing with Hearthlight (axis along z). */
+export function bigCask() {
+  const L = u(1.5), R = u(0.55);
+  const g = new VoxelBuilder(u(1.2), u(1.35), L);
+  const cx = u(0.6), cy = u(0.72);
+  for (let z = 0; z < L; z++) for (let y = 0; y < u(1.35); y++) for (let x = 0; x < u(1.2); x++) {
+    const r = Math.hypot(x - cx, y - cy), bulge = R + (z > 3 && z < L - 4 ? 1 : 0);
+    if (r > bulge) continue;
+    const hoop = z % 8 === 1 || z === 2 || z === L - 3;
+    g.set(x, y, z, hoop ? C.metal : r > bulge - 1.2 ? C.wood : (z === 0 || z === L - 1) ? C.woodLight : C.wood);
+  }
+  for (const z of [3, L - 4]) g.fillBox(0, 0, z, u(1.2) - 1, 2, z + 1, C.beamDark); // cradle
+  g.fillBox(u(1.2) - 3, cy - 1, L - 1, u(1.2) - 2, cy + 1, L - 1, C.gold); // tap (front face)
+  g.set(cx, cy - 4, L - 1, C.ember, true); g.set(cx, cy - 5, L - 1, C.fire1, true);
+  return g;
+}
+
+/** A straw sparring dummy on a post, with a wooden shield. */
+export function dummy() {
+  const g = new VoxelBuilder(u(0.8), u(1.9), u(0.5));
+  const cx = u(0.4);
+  g.fillBox(cx - 4, 0, 2, cx + 4, 1, 6, C.woodDark); // base
+  g.fillBox(cx - 1, 2, 3, cx, u(1.1), 4, C.beamDark); // post
+  for (let y = u(0.8); y < u(1.5); y++) for (let x = cx - 4; x <= cx + 3; x++) for (let z = 1; z < 7; z++) g.set(x, y, z, (y + x) % 5 === 0 ? 0xc9a046 : 0xe2c27a); // straw body
+  g.fillBox(cx - 7, u(1.3), 3, cx + 6, u(1.36), 4, C.woodDark); // arms
+  for (let y = u(1.5); y < u(1.85); y++) for (let x = cx - 3; x <= cx + 2; x++) for (let z = 2; z < 6; z++) g.set(x, y, z, 0xe2c27a); // head
+  g.fillBox(cx - 2, u(1.05), 7, cx + 1, u(1.3), 7, C.seal); // a red target patch
+  return g;
+}
+
+/** Sacks of flour and grain slumped together. */
+export function sacks() {
+  const g = new VoxelBuilder(u(1.0), u(0.6), u(0.7));
+  for (const [ox, oz, s] of [[2, 2, 6], [9, 3, 5], [5, 7, 5]]) for (let y = 0; y < s * 1.6; y++) {
+    const r = s * (1 - Math.pow(y / (s * 1.6), 3) * 0.6);
+    g.fillCylinderY(ox + s, y, y, oz + s * 0.6, Math.max(1, r * 0.6), y > s * 1.4 ? C.paperShade : C.paper);
+  }
+  return g;
+}
+
+/** A straw mat on the floor. */
+export function strawMat(w: number, d: number) {
+  const g = new VoxelBuilder(u(w), 1, u(d));
+  for (let z = 0; z < u(d); z++) for (let x = 0; x < u(w); x++) {
+    const edge = x < 1 || z < 1 || x >= u(w) - 1 || z >= u(d) - 1;
+    g.set(x, 0, z, edge ? 0xb08a4a : (x + z * 2) % 6 < 3 ? 0xe2c27a : 0xd2b066);
+  }
+  return g;
+}
+
+/** A cobweb across a wall corner (a flat fan facing +z). */
+export function cobweb() {
+  const S = u(0.7);
+  const g = new VoxelBuilder(S, S, 1);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const r = Math.hypot(x, S - 1 - y), a = Math.atan2(S - 1 - y, x);
+    if (r > S) continue;
+    if (Math.round(r) % 4 === 0 || Math.abs(Math.sin(a * 3)) < 0.08) g.set(x, y, 0, 0xf7f3ea);
+  }
+  return g;
+}

@@ -22,7 +22,7 @@ const STEPS: { id: StepId; text: string; where: SpaceId }[] = [
   { id: "start", text: "Take your first quest by text", where: "square" },
 ];
 const KEY = "lrpg-guide";
-const PLACE: Record<SpaceId, string> = { home: "Your room · upstairs", tavern: "The Sleeping Dragon · tavern", square: "Hearthmoor · village square" };
+const PLACE: Record<SpaceId, string> = { home: "Your room · upstairs", tavern: "The Sleeping Dragon · tavern", square: "Hearthmoor · village square", cellar: "The cellar · under the kitchen" };
 
 /** The look saved by the mirror, or null before the first visit. */
 function readStyle(): HeroStyle | null {
@@ -33,7 +33,8 @@ function readStyle(): HeroStyle | null {
 function wayTo(here: SpaceId, there: SpaceId, id: string): string {
   if (here === there) return id;
   if (here === "home") return "downstairs";
-  if (here === "tavern") return there === "home" ? "stairs" : "door";
+  if (here === "cellar") return "ladder";
+  if (here === "tavern") return there === "home" ? "stairs" : there === "cellar" ? "trapdoor" : "door";
   return "tavern"; // from the square, everything else is inside
 }
 
@@ -96,12 +97,16 @@ export default function GameWorld({ sms }: { sms: string | null }) {
             return;
           }
           if (id === "stairs") return through("home", "stairs", "Up the stairs to your room.");
+          if (id === "trapdoor") return through("cellar", "trapdoor", "Down the ladder, into the cool dark of the cellar.");
+          if (id === "ladder") return through("tavern", "trapdoor", "Up the ladder, back into the warm kitchen.");
           if (id === "door") return through("square", "door", "You step out into the morning light of Hearthmoor.");
           if (id === "tavern") return through("tavern", "door", "Warmth, woodsmoke, the crackle of the hearth.");
           if (id === "wardrobe") return setPicking(true);
           if (id === "board") mark("board");
           if (id === "gate") mark("gate");
-          setOpen(id === "merchant" ? "merchant-talk" : id);
+          // things in the cellar open the panels they stand for
+          const opens: Record<string, string> = { merchant: "merchant-talk", jars: "posters", cask: "hearth", dummy: "trials" };
+          setOpen(opens[id] ?? id);
         },
       });
       world.current = w;

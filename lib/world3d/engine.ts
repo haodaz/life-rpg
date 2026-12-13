@@ -21,7 +21,7 @@ type Particles = { pts: THREE.Points; vel: Float32Array; life: Float32Array; spa
 type Wanderer = { a: Actor; target: [number, number] | null; wait: number };
 export type HeroKind = "hero_m" | "hero_f";
 
-export type SpaceId = "tavern" | "square" | "home";
+export type SpaceId = "tavern" | "square" | "home" | "cellar";
 export type Hotspot = { id: string; label: string; x: number; z: number; y: number; standX: number; standZ: number; w: number; h: number; d: number; marker?: boolean };
 type Box = { x0: number; z0: number; x1: number; z1: number };
 type SpaceDef = { bounds: Box; blockers: Box[]; hotspots: Hotspot[]; spawn: [number, number]; view: Box; fill: number; viewTop?: number; backdrop?: { src: string; mode: 0 | 1 } };
@@ -280,7 +280,7 @@ export class World {
   go(space: SpaceId, from?: string) {
     this.space = space;
     this.clear();
-    this.def = space === "tavern" ? this.buildTavern() : space === "home" ? this.buildHome() : this.buildSquare();
+    this.def = space === "tavern" ? this.buildTavern() : space === "home" ? this.buildHome() : space === "cellar" ? this.buildCellar() : this.buildSquare();
     this.scene.background = new THREE.Color(this.def.fill);
     this.setBackdrop(this.def.backdrop, this.def.fill);
     this.hero = this.makeHero();
@@ -292,6 +292,8 @@ export class World {
     if (from === "door" && space === "tavern") [sx, sz] = [-0.95, 4.9]; // just inside the entryway
     if (from === "stairs" && space === "tavern") [sx, sz] = [-3.4, -1.25];
     if (from === "stairs" && space === "home") [sx, sz] = [1.9, -2.0];
+    if (from === "trapdoor" && space === "tavern") [sx, sz] = [7.0, -1.5]; // up through the kitchen floor
+    if (from === "trapdoor" && space === "cellar") [sx, sz] = [-2.6, -1.9]; // at the foot of the ladder
     this.hero.mesh.position.set(sx, 0.07, sz);
     this.pet?.mesh.position.set(sx - 0.7, 0.07, sz + 0.3);
     this.path = [];
@@ -534,6 +536,7 @@ export class World {
     this.place(P.crates(), 8.6, 0.0625, 0.45);
     this.place(P.herbs(), 8.5, 2.6, -3.86);
     this.place(P.plant(), 5.6, 0.0625, 0.55);
+    this.place(P.trapdoor(), 7.55, 0.0625, -1.95); // down to the cellar
     this.dustFx(5.2, 9.0, -3.6, 0.8);
     // where the old back door was: a quiet corner
     this.place(P.barrel(), 4.35, 0.0625, -3.3);
@@ -560,6 +563,7 @@ export class World {
       { id: "merchant", label: "Merchant", x: -3.75, z: -0.05, y: 0, standX: -2.85, standZ: 0.2, w: 1.2, h: 1.8, d: 1.0 },
       { id: "stairs", label: "Upstairs: your room", x: -4.45, z: -2.4, y: 0, standX: -3.45, standZ: -1.15, w: 1.0, h: 2.6, d: 3.0 },
       { id: "dragon", label: "Ember, the little dragon", x: -2.4, z: -2.45, y: 0, standX: -1.5, standZ: -1.75, w: 1.2, h: 1.0, d: 0.7 },
+      { id: "trapdoor", label: "Trapdoor: down to the cellar", x: 7.55, z: -1.95, y: 0, standX: 7.0, standZ: -1.55, w: 0.95, h: 0.35, d: 0.95 },
       { id: "baker", label: "Marta the baker", x: 6.25, z: -2.35, y: 0, standX: 6.25, standZ: -1.45, w: 0.9, h: 2.0, d: 0.8 },
       { id: "hearth", label: "The hearth", x: -2.4, z: -3.35, y: 0.6, standX: -2.4, standZ: -1.7, w: 2.3, h: 2.6, d: 0.8 },
       { id: "table", label: "Practice table", x: 1.2, z: 1.9, y: 0, standX: 1.2, standZ: 1.05, w: 1.3, h: 1.0, d: 1.3 },
@@ -588,6 +592,56 @@ export class World {
       view: { x0: -5.2, z0: -4.2, x1: 9.6, z1: EZ0 + ED + 0.3 },
       fill: 0xf4ecd8,
       backdrop: { src: "/art/bg-square.jpg", mode: 0 }, // the world outside the cut-away room
+    };
+  }
+
+  // ---------- the cellar, down the trapdoor in the kitchen ----------
+
+  private buildCellar(): SpaceDef {
+    this.place(P.plinth(8.3, 6.3, 0.6, "wood"), 0, -0.6, 0);
+    this.place(P.cellarShell(8, 6, 3.2), 0, 0, 0);
+    this.place(P.ladder(3.1), -2.6, 0.0625, -2.9);
+    this.place(P.jarShelf(2.4), 0.6, 0.0625, -2.72);
+    this.place(P.shelf(1.8), 2.9, 0.0625, -2.72);
+    this.place(P.bigCask(), -3.3, 0.0625, 0.0);
+    this.place(P.barrel(), -3.55, 0.0625, -2.5);
+    this.place(P.barrel(), -3.55, 0.0625, 2.35);
+    this.place(P.barrel(), -2.85, 0.0625, 2.55);
+    this.place(P.dummy(), 2.3, 0.0625, 1.0);
+    this.place(P.sacks(), 3.3, 0.0625, 2.4);
+    this.place(P.crates(), 3.4, 0.0625, -1.3);
+    this.place(P.sconce(), -1.3, 1.7, -2.84);
+    this.place(P.sconce(), -3.84, 1.7, -1.7, Math.PI / 2);
+    this.place(P.sconce(), -3.84, 1.7, 1.7, Math.PI / 2);
+    this.place(P.candle(), -3.3, 1.42, 0.5);
+    this.place(P.strawMat(2.4, 1.8), 1.6, 0.0625, 1.2);
+    this.place(P.herbs(), -0.4, 2.5, -2.86);
+    this.place(P.herbs(), -3.86, 2.5, 0.0, Math.PI / 2);
+    this.place(P.cobweb(), -3.55, 2.5, -2.9);
+    this.place(P.cobweb(), 3.3, 2.5, -2.9);
+    this.lights(0xffe8c8, 0xfff2e0, 0xb89a7a, [-2.6, 1.1, 0.9]);
+    this.dustFx(-3.8, 3.8, -2.8, 2.8);
+    this.emberFx(-3.3, 1.2, 0.75);
+    const hs: Hotspot[] = [
+      { id: "ladder", label: "Up the ladder to the kitchen", x: -2.6, z: -2.85, y: 0, standX: -2.6, standZ: -1.95, w: 0.9, h: 3.0, d: 0.5, marker: true },
+      { id: "jars", label: "Monster jars", x: 0.6, z: -2.72, y: 0, standX: 0.6, standZ: -1.75, w: 2.4, h: 2.2, d: 0.6 },
+      { id: "cask", label: "The Hearthlight cask", x: -3.3, z: 0, y: 0, standX: -2.15, standZ: 0.4, w: 1.2, h: 1.4, d: 1.6 },
+      { id: "dummy", label: "Sparring dummy: the Ember Trials", x: 2.3, z: 1.0, y: 0, standX: 1.55, standZ: 1.85, w: 0.9, h: 1.9, d: 0.6 },
+    ];
+    hs.forEach((s) => this.spot(s));
+    return {
+      bounds: { x0: -3.6, z0: -2.3, x1: 3.6, z1: 2.7 },
+      blockers: [
+        { x0: -3.05, z0: -3.2, x1: -2.15, z1: -2.55 }, { x0: -0.7, z0: -3.2, x1: 1.9, z1: -2.3 }, { x0: 1.9, z0: -3.2, x1: 3.9, z1: -2.3 },
+        { x0: -4, z0: -0.85, x1: -2.6, z1: 0.85 }, { x0: -4, z0: -3.1, x1: -3.05, z1: -2.0 }, { x0: -4, z0: 1.9, x1: -2.4, z1: 3.1 },
+        { x0: 1.85, z0: 0.65, x1: 2.75, z1: 1.35 }, { x0: 2.7, z0: 1.95, x1: 3.95, z1: 3.0 }, { x0: 2.85, z0: -1.85, x1: 3.95, z1: -0.75 },
+      ],
+      hotspots: hs,
+      spawn: [-2.6, -1.9],
+      view: { x0: -4.6, z0: -3.6, x1: 4.4, z1: 3.4 },
+      viewTop: 3.2,
+      fill: 0xf1e9d8,
+      backdrop: { src: "/art/bg-square.jpg", mode: 0 },
     };
   }
 

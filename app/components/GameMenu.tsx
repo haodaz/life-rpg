@@ -11,13 +11,13 @@ import { GEAR, type Slot } from "@/lib/engine";
 
 const SLOTS: [Slot, string, IconName][] = [["head", "Head", "helm"], ["body", "Body", "tunic"], ["hands", "Hands", "glove"], ["weapon", "Weapon", "sword"], ["trinket", "Charm", "amulet"]];
 
-export type MenuAction = { kind: "open"; id: string } | { kind: "travel"; to: "home" | "tavern" | "square" } | { kind: "mirror" } | { kind: "link"; href: string };
+export type MenuAction = { kind: "open"; id: string } | { kind: "travel"; to: "home" | "tavern" | "square" | "cellar" } | { kind: "mirror" } | { kind: "link"; href: string };
 type Cmd = { icon: IconName; title: string; help: string; act: MenuAction; here?: boolean };
 
 const STATS: [keyof NonNullable<PublicHero["stats"]>, string][] = [["str", "STR"], ["dex", "DEX"], ["con", "CON"], ["int", "INT"], ["wis", "WIS"], ["cha", "CHA"]];
 
 export default function GameMenu({ space, place, hero, heroCv, onAct, onClose }: {
-  space: "home" | "tavern" | "square"; place: string; hero: PublicHero | null; heroCv: HTMLCanvasElement | null;
+  space: "home" | "tavern" | "square" | "cellar"; place: string; hero: PublicHero | null; heroCv: HTMLCanvasElement | null;
   onAct: (a: MenuAction) => void; onClose: () => void;
 }) {
   const groups = useMemo(() => {
@@ -30,6 +30,7 @@ export default function GameMenu({ space, place, hero, heroCv, onAct, onClose }:
       { name: "Travel", cmds: [
         { icon: "bed", title: "My room", help: "Upstairs: your trophies, your gear and the mirror.", act: { kind: "travel", to: "home" }, here: space === "home" },
         { icon: "mug", title: "Tavern", help: "The Sleeping Dragon: the Keeper, the quest board, the kitchen.", act: { kind: "travel", to: "tavern" }, here: space === "tavern" },
+        { icon: "trap", title: "Cellar", help: "Down the trapdoor in the kitchen: monster jars, the Hearthlight cask, a sparring dummy.", act: { kind: "travel", to: "cellar" }, here: space === "cellar" },
         { icon: "house", title: "Hearthmoor", help: "The village square and the Realm Gate, where regions open as you grow.", act: { kind: "travel", to: "square" }, here: space === "square" },
       ] },
       { name: "Hero", cmds: [
