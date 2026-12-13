@@ -100,28 +100,33 @@ export default function GameMenu({ space, place, hero, heroCv, onAct, onClose }:
             </div>
           </div>
           <div className="page right">
-            <div className="gm-hero-top">
-              <div className="gm-stand">{heroCv ? <Standee canvas={heroCv} className="gm-standee" /> : null}</div>
-              <div className="gm-status">
-                <p className="gm-name">{hero?.name ?? "Wanderer"}</p>
-                <p className="gm-lv">Lv {hero?.level ?? 1} · {hero?.title ?? "Wanderer"}</p>
-                <p className="gm-place"><Icon name="house" size={13} /> {place}</p>
-                <div className="gm-stats">
-                  {STATS.map(([k, label]) => <span key={k}><b>{st[k]}</b><em>{label}</em></span>)}
+            <div className="pd-head">
+              <p className="gm-name">{hero?.name ?? "Wanderer"}</p>
+              <p className="gm-lv">Lv {hero?.level ?? 1} · {hero?.title ?? "Wanderer"}</p>
+              <p className="gm-place"><Icon name="house" size={13} /> {place}</p>
+            </div>
+            {/* paper doll: gear in two columns either side of the hero */}
+            <div className="pd-doll">
+              {[SLOTS.slice(0, 3), SLOTS.slice(3)].map((col, ci) => (
+                <div key={ci} className={`pd-col ${ci ? "r" : "l"}`}>
+                  {col.map(([slot, label, icon]) => {
+                    const worn = (hero?.gear ?? []).map((id) => GEAR[id]).find((g) => g?.slot === slot);
+                    return (
+                      <div key={slot} className="pd-slot" title={worn ? worn.name : `${label}: empty`}>
+                        <span className={worn ? "uslot" : "uslot empty"}><Icon name={icon} size={26} /></span>
+                        <small>{worn ? worn.name : label}</small>
+                      </div>
+                    );
+                  })}
                 </div>
-                <p className="gm-deeds"><Icon name="flame" size={14} /> {hero?.streak ?? 0}-day streak · <Icon name="sword" size={14} /> {hero?.slain ?? 0} slain</p>
-                {!hero ? <p className="gm-note">A visitor&apos;s page. Text the line and every number here becomes yours.</p> : null}
-              </div>
+              )).flatMap((c, i) => (i === 0 ? [c, <div key="s" className="pd-stand">{heroCv ? <Standee canvas={heroCv} className="gm-standee" /> : null}</div>] : [c]))}
             </div>
-            <div className="gm-gear">
-              <p>Equipment</p>
-              <div className="gm-gear-row">
-                {SLOTS.map(([slot, label, icon]) => {
-                  const worn = (hero?.gear ?? []).map((id) => GEAR[id]).find((g) => g?.slot === slot);
-                  return <span key={slot} className={worn ? "uslot" : "uslot empty"} title={worn ? worn.name : `${label}: empty`}><Icon name={icon} size={24} /><small>{label}</small></span>;
-                })}
-              </div>
+            {/* the status bar under the hero: one strip, numbers divided by hairlines, no box per number */}
+            <div className="pd-bar">
+              {STATS.map(([k, label]) => <span key={k}><em>{label}</em><b>{st[k]}</b></span>)}
             </div>
+            <p className="pd-deeds"><Icon name="flame" size={14} /> {hero?.streak ?? 0}-day streak <i /> <Icon name="sword" size={14} /> {hero?.slain ?? 0} slain</p>
+            {!hero ? <p className="gm-note pd-note">A visitor&apos;s page. Text the line and every number here becomes yours.</p> : null}
           </div>
         </div>
       </div>
