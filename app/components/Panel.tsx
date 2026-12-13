@@ -11,7 +11,7 @@ import Icon from "./Icon";
 import QuestStory from "./QuestStory";
 import Trials from "./Trials";
 import QuestLog from "./QuestLog";
-import HearthBoard from "./HearthBoard";
+import { HearthBook, WordsBook } from "./Books";
 import { ITEM_ICON, SLOT_ICON } from "@/lib/icons";
 
 /** People you can talk to: they speak first, then (if there is one) lead you to the thing beside them. */
@@ -58,6 +58,8 @@ export default function Panel({ id, sms, hero, look, onClose, onOpen }: { id: st
   if (id === "board") return <QuestStory sms={sms} onClose={onClose} onOpen={onOpen} />;
   if (id === "desk") return <QuestLog token={hero?.token} sms={sms} onClose={onClose} />;
   if (id === "trials") return <Trials stats={hero?.stats ?? { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }} winsToday={hero ? hero.winsToday ?? 0 : null} onClose={onClose} />;
+  if (id === "hearth") return <HearthBook onClose={onClose} />;
+  if (id === "guide") return <WordsBook sms={sms} onClose={onClose} />;
   if (id === "merchant-talk") return <MerchantTalk onClose={onClose} onOpen={onOpen} />;
   const npc = NPCS[id];
   if (npc) {
@@ -169,17 +171,6 @@ function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero:
           <div className="gear-grid">
             {Object.values(GEAR).slice(0, 12).map((g) => <div key={g.id} className="gear"><Icon name={SLOT_ICON[g.slot]} size={15} /> {g.name} <em>{g.stat.toUpperCase()} +{g.bonus}</em></div>)}
           </div>
-        </>
-      );
-    case "hearth":
-      return (
-        <>
-          <p className="kicker">The hearth</p>
-          <h2>Hearthlight</h2>
-          <p className="sub">The little dragon sleeps by the fire. Every real deed texted to the line feeds the flame. These are the last five, live; players show as a hash, and numbers and links are removed.</p>
-          <HearthBoard />
-          <h3 className="mt">Just now</h3>
-          <LiveTurns />
         </>
       );
     case "table":

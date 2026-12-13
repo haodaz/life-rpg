@@ -9,7 +9,6 @@ export default function HearthBoard() {
   useEffect(() => { fetch("/api/board").then((r) => r.json()).then((j) => setRows(j.rows ?? [])).catch(() => setRows([])); }, []);
   return (
     <div className="hb">
-      <h3 className="mt">The Hearth Board <em>this week</em></h3>
       {rows === null ? <p className="sub">Reading the embers…</p> : rows.length === 0 ? (
         <p className="sub">No Hearthlight yet this week. The first real win puts a hero at the top.</p>
       ) : (
