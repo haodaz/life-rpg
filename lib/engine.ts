@@ -282,11 +282,13 @@ function sheetText(p: Player): string {
     `${banner(S(p, "CHARACTER SHEET", "角色卡"))}\n` +
     `${heroName(p)} · Lv${level} ${titleFor(p, level)}\n${xpBar(p)}\n` +
     `${S(p, `Streak ${p.streak}`, `连胜 ${p.streak}`)} · ${S(p, `Slain ${p.slain}`, `击败 ${p.slain}`)} · ${gold(p)}g\n\n${rows}\n\n` +
-    `${S(p, "Equipment", "装备")}:\n` +
-    SLOTS.map((sl) => {
-      const g = p.gear?.[sl] ? GEAR[p.gear[sl]!] : undefined;
-      return `${S(p, SLOT_NAME[sl][0], SLOT_NAME[sl][1])}: ${g ? `${S(p, g.name, g.zh)} (${g.stat.toUpperCase()} +${g.bonus})` : "—"}`;
-    }).join("\n") +
+    // only what is worn, on one line (the card shows the empty slots)
+    (() => {
+      const on = SLOTS.map((sl) => (p.gear?.[sl] ? GEAR[p.gear[sl]!] : undefined)).filter((g): g is NonNullable<typeof g> => !!g);
+      return on.length
+        ? `${S(p, "Wearing", "装备")}: ${on.map((g) => `${S(p, g.name, g.zh)} (${g.stat.toUpperCase()} +${g.bonus})`).join(" · ")}`
+        : S(p, "No gear yet. Monsters drop it when they fall.", "还没有装备。打倒怪物时会掉落。");
+    })() +
     S(p, `\n\nText "profile" for your hero page on the web.`, "\n\n发「主页」看网页版英雄档案。") +
     (p.name ? "" : S(p, `\n\nUnnamed. Text "name Aria" to choose your name.`, "\n\n还没有名字。发「我叫 阿瑞亚」给自己起个名字。"))
   );

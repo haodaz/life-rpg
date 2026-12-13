@@ -284,7 +284,7 @@ describe("language and questions", () => {
     expect(out[1][0]).toContain("It dropped Hydra-Scale Helm! You put it on. STR +1");
     expect(out[2][0]).toContain("so you sell it: +5g");
     expect(p.gear).toEqual({ head: "hydra" });
-    expect(out[3][0]).toContain("Head: Hydra-Scale Helm (STR +1)");
+    expect(out[3][0]).toContain("Wearing: Hydra-Scale Helm (STR +1)");
     expect(out[3][0]).toMatch(/【STR】11/); // 8 + 2 wins + 1 helm
   });
 
