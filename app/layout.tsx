@@ -4,6 +4,14 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Life RPG",
   description: "Life is an RPG. But you are the hero. Text your to-dos, fight them as monsters, level up for real.",
+  metadataBase: new URL("https://life-rpg-gilt-ten.vercel.app"),
+  openGraph: {
+    title: "Life RPG · you are the hero",
+    description: "Text your to-dos on iMessage. Fight them as monsters. Level up for real.",
+    siteName: "Life RPG",
+    type: "website",
+  },
+  twitter: { card: "summary_large_image", title: "Life RPG · you are the hero", description: "Text your to-dos on iMessage. Fight them as monsters. Level up for real." },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#f4ecd8" };
