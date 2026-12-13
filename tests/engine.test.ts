@@ -382,3 +382,53 @@ describe("your look on the phone", () => {
     expect(o.player.style).toMatchObject({ race: "elf", hair: 4 });
   });
 });
+
+describe("hearthkeeper pass and pet", () => {
+  const now = new Date("2026-12-13T17:00:00Z");
+  const ctx = { now, rng: () => 0.5, unlockWord: "ember42" };
+  it("unlocks only with the receipt word, then an egg hatches on the next real win and grows", () => {
+    let o = play(null, "pet", "START", ctx);
+    o = play(o.player, "pet", "unlock nope", ctx);
+    expect(o.player.full).toBeFalsy();
+    o = play(o.player, "pet", "pet", ctx);
+    expect(o.replies[0].text).toContain("Hearthkeeper Pass");
+    o = play(o.player, "pet", "unlock EMBER42", ctx);
+    expect(o.player.full).toBe(true);
+    expect(o.player.pet?.wins).toBe(0);
+    o = play(o.player, "pet", "name pet Pip", ctx);
+    expect(o.player.pet?.name).toBe("Pip");
+    o = play(o.player, "pet", "laundry", ctx);
+    o = play(o.player, "pet", "laundry done", ctx);
+    expect(o.replies[0].text).toContain("Your egg cracks: Pip");
+    expect(o.player.pet?.wins).toBe(1);
+  });
+  it("never unlocks when no word is configured", () => {
+    let o = play(null, "pet2", "START", { now, rng: () => 0.5 });
+    o = play(o.player, "pet2", "unlock anything", { now, rng: () => 0.5 });
+    expect(o.player.full).toBeFalsy();
+  });
+});
+
+describe("expeditions", () => {
+  it("move one stage per day with a real win and end on a boss made of the oldest quest", () => {
+    const day = (n: number) => ({ now: new Date(Date.UTC(2026, 11, 13 + n, 17)), rng: () => 0.5, unlockWord: "ember42" });
+    let o = play(null, "exp", "START", day(0));
+    o = play(o.player, "exp", "tax form", day(0)); // the quest put off longest
+    o = play(o.player, "exp", "unlock ember42", day(0));
+    expect(o.player.expedition?.stage).toBe(0);
+    o = play(o.player, "exp", "laundry", day(0));
+    o = play(o.player, "exp", "laundry done", day(0));
+    expect(o.replies[0].text).toContain("Expedition · The Whispering Woods 1/7");
+    o = play(o.player, "exp", "dishes", day(0));
+    o = play(o.player, "exp", "dishes done", day(0));
+    expect(o.player.expedition?.stage).toBe(1); // same day counts once
+    for (let n = 1; n <= 6; n++) {
+      o = play(o.player, "exp", `walk ${n}`, day(n));
+      o = play(o.player, "exp", `walk ${n} done`, day(n));
+    }
+    expect(o.player.expedition?.done).toBe(true);
+    expect(o.replies[0].text).toContain('the Someday Wyrm. It wears the shape of "tax form"');
+    o = play(o.player, "exp", "new expedition", day(6));
+    expect(o.replies[0].text).toContain("The Iron Hills");
+  });
+});

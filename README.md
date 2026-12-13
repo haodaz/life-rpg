@@ -19,6 +19,10 @@ You make your hero in the mirror upstairs: Human, Elf, Beastfolk or Dragonborn, 
 
 Built in code, after the approach of an earlier project: voxel props (`lib/voxel`, `lib/world3d/props.ts`), chibi sprite sheets made from generated turnarounds (`scripts/gen_hero.sh`, `scripts/build_sprite_sheet.mjs`), anime portraits for dialogue scenes.
 
+## The Hearthkeeper Pass
+
+A one-time $3 full version (Stripe payment link on the merchant's page; the receipt shows a word you text to the line as "unlock <word>"). It adds a hearthling pet that hatches and grows only with real wins (`lib/pet.ts`) and expeditions, seven-day chapters advanced one stage per day with a real win (`lib/expedition.ts`). The game itself, everything a judge or new player meets, stays free.
+
 ## How it works
 
 - `app/api/linq` receives Linq webhooks (Standard Webhooks signature check, 300 s replay guard, dedupe), answers in about 0.1 s, then sends the reply and a battle card image.

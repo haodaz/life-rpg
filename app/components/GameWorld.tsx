@@ -111,6 +111,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
         if (res && alive) {
           setProfile(res);
           if (res.style) profileStyle = { ...DEFAULT_STYLE, ...res.style };
+          if (res.pet && res.pet.wins > 0) w.setPet(true); // hatched hearthlings follow their hero
           w.setProfile(res);
           look = res.look;
           mark("downstairs");

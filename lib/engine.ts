@@ -4,6 +4,8 @@
 
 import { growthLine, growthLineZh, hasCJK, spawnFor, stem, words, type Kind } from "./bestiary";
 import { RACES, lookWords, parseLook, sheetOf, type HeroStyle } from "./heroes";
+import { cheer, grewLine, morning, stageInfo, toNext, type Pet } from "./pet";
+import { advance, startExpedition, status as expeditionStatus, type Expedition } from "./expedition";
 import { templateSteps } from "./steps";
 import { clock, clockZh, parseWhen, wall, whenLabel, whenLabelZh } from "./when";
 
@@ -62,6 +64,9 @@ export type Player = {
   look?: "hero_m" | "hero_f"; // how the hero appears in the realm
   rebirthUntil?: string; // ISO: a Mirror of Rebirth lets the web mirror change race until then
   style?: HeroStyle; // the look made in the mirror (people, build, colours), drawn on every card
+  full?: boolean; // the Hearthkeeper Pass (paid, one time): pet and the other full-version features
+  pet?: Pet; // the hearthling that hatches with the pass and grows with real wins
+  expedition?: Expedition; // the pass's seven-day chapter, one stage per day with a real win
 };
 
 /** Replaced with the player's private hero-page link by the turn runner (it owns the token and the site URL). */
@@ -165,7 +170,9 @@ export type Outcome = { player: Player; replies: Reply[]; intent: string };
  * `answer`: a model-written reply to a question. `intent`: what the model understood the message to mean,
  * used instead of the rules when present (the rules still run when the model is off or slow).
  */
-export type Ctx = { now: Date; rng: () => number; stepsFor?: (task: string) => string[] | undefined; answer?: string; intent?: Parsed; tz?: string };
+export type Ctx = { now: Date; rng: () => number; stepsFor?: (task: string) => string[] | undefined; answer?: string; intent?: Parsed; tz?: string;
+  /** The word a Stripe receipt shows; texting "unlock <word>" opens the full version. Unset = nothing unlocks. */
+  unlockWord?: string };
 
 const MAX_BOARD = 12;
 const MAX_LEVEL = 9;
@@ -456,6 +463,7 @@ export type Parsed =
   | { t: "name"; name: string }
   | { t: "profile"; reset: boolean }
   | { t: "look"; to: "hero_m" | "hero_f" | null; style?: HeroStyle | null; words?: string }
+  | { t: "unlock"; word: string } | { t: "pet"; name?: string } | { t: "expedition"; fresh: boolean }
   | { t: "buy"; what: string } | { t: "use"; what: string; target: string | null }
   | { t: "todos"; text: string };
 
@@ -472,6 +480,8 @@ function parse(raw: string): Parsed {
   if (["shop", "store", "market", "商店", "商城"].includes(l)) return { t: "shop" };
   if (["bag", "items", "backpack", "背包", "道具"].includes(l)) return { t: "bag" };
   if (["traps", "reminders", "alarms", "陷阱", "提醒"].includes(l)) return { t: "traps" };
+  const pn = raw.trim().match(/^(?:name pet|pet name|宠物叫|给宠物起名)\s+(.{1,20})$/i);
+  if (pn) return { t: "pet", name: pn[1].trim() };
   const nm = text.match(/^(?:name|my name is|call me|我叫|叫我|我的名字是|名字)\s*[:：]?\s*(.{1,30})$/i);
   if (nm) {
     const name = nm[1].replace(/[^\p{L}\p{N} '\-]/gu, "").trim().slice(0, 16);
@@ -481,6 +491,11 @@ function parse(raw: string): Parsed {
   if (/^(?:new link|reset link|new profile link|换链接|新链接|重置链接)$/.test(l)) return { t: "profile", reset: true };
   const lk = l.match(/^(?:look|外观|换外观|形象)\s*([12])?$/);
   if (lk) return { t: "look", to: lk[1] === "1" ? "hero_m" : lk[1] === "2" ? "hero_f" : null };
+  const ul = l.match(/^(?:unlock|解锁)\s+(\S{3,40})$/);
+  if (ul) return { t: "unlock", word: ul[1] };
+  if (/^(?:pet|my pet|hearthling|宠物|我的宠物|炉灵)$/.test(l)) return { t: "pet" };
+  if (/^(?:expedition|expeditions|adventure|远征|探险)$/.test(l)) return { t: "expedition", fresh: false };
+  if (/^(?:new expedition|next expedition|新远征|下一章)$/.test(l)) return { t: "expedition", fresh: true };
   const lw = l.match(/^(?:look|外观)\s+([a-z][a-z\s-]{2,80})$/);
   if (lw) return { t: "look", to: null, style: parseLook(lw[1]), words: lw[1] };
   if (LANG_ASK.test(l)) return { t: "lang", to: null };
@@ -674,6 +689,62 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
         ),
       });
       return { player: p, replies, intent: "profile" };
+    }
+
+    case "unlock": {
+      const ok = !!ctx.unlockWord && parsed.word.toLowerCase() === ctx.unlockWord.toLowerCase();
+      if (!ok) {
+        replies.push({ text: S(p, `The Keeper turns the word over and shakes her head. "That's not a word I know, Hero." Check the receipt for the exact word.`, "守炉人想了想，摇摇头：「这个词我不认识，英雄。」请对照收据上的口令。") });
+        return { player: p, replies, intent: "unlock-bad" };
+      }
+      if (p.full) {
+        replies.push({ text: S(p, "Your Hearthkeeper Pass is already in your pack, Hero. Thank you, truly.", "你的守炉人通行证已经在行囊里了，英雄。真心谢谢你。") });
+        return { player: p, replies, intent: "unlock-again" };
+      }
+      p.full = true;
+      p.pet = p.pet ?? { name: S(p, "Spark", "小火花"), wins: 0, born: ctx.now.toISOString() };
+      p.expedition = p.expedition ?? startExpedition(0);
+      replies.push({
+        text: S(p,
+          `${banner("HEARTHKEEPER PASS")}\nThe Keeper sets a warm egg by your fire. "Something has been waiting for a hero like you."\n\nYour next real win hatches it. It grows only when you do.\nText "pet" to check on it, "name pet Pip" to name it.\n\nYour first expedition begins too: the Whispering Woods, one stage for every day you win something real. Text "expedition" to see the road.\n\nThank you for keeping the realm alight.`,
+          `${banner("守炉人通行证")}\n守炉人把一颗温热的蛋放在你的炉火边。「它一直在等一位像你这样的英雄。」\n\n你下一次在现实里打赢，它就会孵出来。你成长，它才成长。\n发「宠物」看看它，发「宠物叫 小豆」给它起名。\n\n你的第一次远征也开始了：低语森林。每天在现实里赢一次，就前进一段。发「远征」看看前路。\n\n谢谢你让这个世界的炉火继续亮着。`,
+        ),
+        effect: { type: "screen", name: "sparkles" },
+      });
+      return { player: p, replies, intent: "unlock" };
+    }
+
+    case "pet": {
+      if (!p.full || !p.pet) {
+        replies.push({ text: S(p, "No pet by your hearth yet. A hearthling egg comes with the Hearthkeeper Pass (the full version), and it grows only with your real wins.", "你的炉火边还没有宠物。炉灵蛋随守炉人通行证（完整版）一起送来，只靠你在现实里的胜利长大。") });
+        return { player: p, replies, intent: "pet-none" };
+      }
+      if (parsed.name) {
+        p.pet.name = parsed.name.slice(0, 20);
+        replies.push({ text: S(p, `${p.pet.name} it is. It flickers happily at the sound of its name.`, `就叫${p.pet.name}。听到名字，它开心地闪了闪。`) });
+        return { player: p, replies, intent: "pet-name" };
+      }
+      const st = stageInfo(p.pet), next = toNext(p.pet);
+      replies.push({ text: S(p,
+        `${banner(p.pet.name.toUpperCase())}\n${p.pet.name} is ${st.en}. Real wins together: ${p.pet.wins}.${next ? `\n${next} more to grow.` : ""}`,
+        `${banner(p.pet.name)}\n${p.pet.name}现在是${st.zh}。一起赢过：${p.pet.wins} 次。${next ? `\n再赢 ${next} 次就会长大。` : ""}`) });
+      return { player: p, replies, intent: "pet" };
+    }
+
+    case "expedition": {
+      if (!p.full || !p.expedition) {
+        replies.push({ text: S(p, "Expeditions come with the Hearthkeeper Pass (the full version): a seven-day chapter where every day you win something real takes you one stage deeper, ending at a boss made of the quest you put off longest.", "远征随守炉人通行证（完整版）开放：七天一章，每天在现实里赢一次就前进一段，终点的 boss 由你拖得最久的那件事化成。") });
+        return { player: p, replies, intent: "expedition-none" };
+      }
+      if (parsed.fresh) {
+        if (!p.expedition.done) {
+          replies.push({ text: S(p, "Finish the road you're on first, Hero. ", "先走完脚下这条路吧，英雄。") + expeditionStatus(p.expedition, isZh(p)) });
+          return { player: p, replies, intent: "expedition" };
+        }
+        p.expedition = startExpedition(p.expedition.chapter + 1);
+      }
+      replies.push({ text: expeditionStatus(p.expedition, isZh(p)) });
+      return { player: p, replies, intent: "expedition" };
     }
 
     case "look": {
@@ -1015,6 +1086,7 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
   const lines: string[] = [];
   const fallen: CardMonster[] = [];
   const newTrophies: string[] = []; // first of their kind: they go up on the wall of the hero's room
+  const petLines: string[] = [];
   let effect: Effect | undefined;
 
   if (action === "skip") {
@@ -1055,6 +1127,7 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
     p.reminders = (p.reminders ?? []).filter((r) => r.monsterId !== m.id);
     fallen.push(cardMon(m, true));
     if (!p.trophies?.[m.kind]) newTrophies.push(mn(p, m));
+    if (p.full && p.pet) { p.pet.wins += 1; const g = grewLine(p.pet, isZh(p)); if (g) petLines.push(g); }
     p.trophies = { ...(p.trophies ?? {}), [m.kind]: (p.trophies?.[m.kind] ?? 0) + 1 };
     feat(p, STAT_OF[m.kind] ?? "dex");
     if (m.steps) feat(p, "wis");
@@ -1072,6 +1145,15 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
   }
   if (fallen.length) {
     lines.push(S(p, "Hearthlight flows back to the Sleeping Dragon.", "炉光流回了沉睡巨龙酒馆。"));
+    if (p.full && p.pet) lines.push(petLines.length ? petLines.join("\n") : cheer(p.pet, isZh(p)));
+    if (p.full && p.expedition) {
+      const oldest = [...p.monsters].sort((a, b) => a.born.localeCompare(b.born))[0];
+      const adv = advance(p.expedition, dayKey(ctx.now, p.tz), oldest ? oldest.task : null, isZh(p));
+      if (adv) {
+        lines.push(adv.line);
+        if (adv.finished) { p.gold = gold(p) + 50; lines.push(S(p, `+50g for the road. Text "new expedition" when you're ready for the next chapter.`, "旅途奖励 +50g。准备好了就发「新远征」开始下一章。")); }
+      }
+    }
     if (newTrophies.length) {
       const where = p.web ? "" : S(p, ` Text "profile" to see it.`, "发「主页」去看看。");
       lines.push(S(p, `A new trophy hangs in your room upstairs: ${newTrophies.join(", ")}.${where}`, `你楼上的房间挂起了新的战利品：${newTrophies.join("、")}。${where}`));
@@ -1187,7 +1269,9 @@ export function morningReport(prev: Player, ctx: Ctx): { player: Player; reply: 
   const weakest = [...p.monsters].sort((a, b) => a.level - b.level)[0];
   const text =
     `${banner(S(p, "A NEW DAY", "新的一天"))}\n${S(p, "Good morning, Hero.", "早上好，英雄。")}${dawn ? `\n${dawn}` : ""}\n\n${boardText(p)}\n\n` +
-    S(p, `Easiest win: ${tag(p, weakest)}. Text "${shortName(weakest)} done" when it falls.`, `最容易的一仗：${tag(p, weakest)}。打倒后发「${shortName(weakest)}做完了」。`);
+    S(p, `Easiest win: ${tag(p, weakest)}. Text "${shortName(weakest)} done" when it falls.`, `最容易的一仗：${tag(p, weakest)}。打倒后发「${shortName(weakest)}做完了」。`) +
+    (p.full && p.pet && p.pet.wins > 0 ? `\n\n${morning(p.pet, Number(today.slice(-2)), isZh(p))}` : "") +
+    (p.full && p.expedition && !p.expedition.done ? `\n${expeditionStatus(p.expedition, isZh(p))}` : "");
   return { player: p, reply: { text, card: card(p, "dawn", "A NEW DAY", p.monsters.map((m) => cardMon(m))) } };
 }
 

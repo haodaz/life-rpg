@@ -189,6 +189,8 @@ export class World {
   private actors: Walker[] = [];
   private hero!: Walker;
   private heroCanvas: HTMLCanvasElement | null = null;
+  private pet: Actor | null = null; // the hearthling of a Hearthkeeper Pass, trotting after the hero
+  private petOn = false;
   private heroShadow!: THREE.Mesh;
   private npcs: { a: Actor; t: number; rate: number; poses: number[] }[] = [];
   private hits: { mesh: THREE.Mesh; spot: Hotspot }[] = [];
@@ -250,6 +252,7 @@ export class World {
     this.scene.background = new THREE.Color(this.def.fill);
     this.setBackdrop(this.def.backdrop, this.def.fill);
     this.hero = this.makeHero();
+    this.pet = this.petOn ? this.addActor("chr_dragon", PX * 0.42) : null;
     this.heroShadow = shadowBlob(0.42);
     this.root.add(this.heroShadow);
     let [sx, sz] = this.def.spawn;
@@ -258,6 +261,7 @@ export class World {
     if (from === "stairs" && space === "tavern") [sx, sz] = [-3.4, -1.25];
     if (from === "stairs" && space === "home") [sx, sz] = [1.9, -2.0];
     this.hero.mesh.position.set(sx, 0.07, sz);
+    this.pet?.mesh.position.set(sx - 0.7, 0.07, sz + 0.3);
     this.path = [];
     this.pending = null;
     this.resize();
@@ -318,6 +322,14 @@ export class World {
     if (kind === this.heroKind) return;
     this.heroKind = kind;
     if (!this.heroCanvas) this.swapHero();
+  }
+
+  /** Show the hero's hearthling (Hearthkeeper Pass) following them. */
+  setPet(on: boolean) {
+    if (on === this.petOn) return;
+    this.petOn = on;
+    if (on && !this.pet) { this.pet = this.addActor("chr_dragon", PX * 0.42); this.pet.mesh.position.copy(this.hero.mesh.position).add(new THREE.Vector3(-0.7, 0, 0.3)); }
+    if (!on && this.pet) { this.root.remove(this.pet.mesh); this.pet.dispose(); this.actors = this.actors.filter((a) => a !== this.pet); this.pet = null; }
   }
 
   /** Walk as the hero made in the mirror (their recoloured standee); null goes back to the sheet sprites. */
@@ -790,7 +802,24 @@ export class World {
     this.composer.render();
   };
 
+  /** The hearthling keeps about a stride behind the hero, hopping when it has to catch up. */
+  private stepPet(dt: number, t: number) {
+    const pet = this.pet;
+    if (!pet) return;
+    const h = this.hero.mesh.position, q = pet.mesh.position;
+    const dx = h.x - 0.55 - q.x, dz = h.z + 0.35 - q.z, d = Math.hypot(dx, dz);
+    pet.running = d > 0.25;
+    if (pet.running) {
+      const step = Math.min(d, SPEED * 1.05 * dt);
+      q.x += (dx / d) * step; q.z += (dz / d) * step;
+      const sr = dx * Math.cos(YAW) - dz * Math.sin(YAW), sf = dx * Math.sin(YAW) + dz * Math.cos(YAW);
+      Object.assign(pet, facing(sr, sf));
+    }
+    pet.update(t);
+  }
+
   private stepHero(dt: number, t: number) {
+    this.stepPet(dt, t);
     const p = this.hero.mesh.position;
     const next = this.path[0];
     if (!next) {

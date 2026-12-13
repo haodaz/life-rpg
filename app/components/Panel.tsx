@@ -45,6 +45,9 @@ const NPCS: Record<string, { who: string; portrait: string; color: string; bg: s
   },
 };
 
+/** Stripe payment link for the Hearthkeeper Pass ($3, one time). Public by design. */
+const PASS_LINK = "https://buy.stripe.com/eVq3cwfaE3g1cf4bRtak000";
+
 const MONSTERS = BESTIARY.filter((e, i, a) => a.findIndex((x) => x.name === e.name) === i);
 const HEROES = [["hero-1", "Wanderer", 1], ["hero-2", "Squire", 3], ["hero-3", "Knight", 5], ["hero-4", "Champion", 8], ["hero-5", "Legend", 12]] as const;
 
@@ -149,6 +152,15 @@ function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero:
           <p className="sub">Every item does something real. Buy and use them by text: &quot;shop&quot;, &quot;buy potion&quot;, &quot;use scroll on tax&quot;.</p>
           <div className="wares">
             {ITEMS.map((it) => <div key={it.id} className="ware"><div className="ware-i"><Icon name={ITEM_ICON[it.id] ?? "pouch"} size={26} /></div><div><b>{it.name}</b> · {it.price}g<p>{it.what}</p></div></div>)}
+          </div>
+          {/* the paid full version lives here, with the merchant, never on the way to START */}
+          <div className="pass">
+            <div className="pass-head"><Icon name="flame" size={22} /> <b>Hearthkeeper Pass</b> <span>$3, once</span></div>
+            <p>The full version. A hearthling egg hatches by your fire on your next real win and grows only as you do. Expeditions open: seven-day chapters where every day you win something real takes you one stage deeper, ending at a boss made of the quest you put off longest. Every full-version feature that follows is included.</p>
+            <div className="pass-row">
+              <a className="cta small" href={PASS_LINK} target="_blank" rel="noopener noreferrer">Get the pass</a>
+              <span>The receipt shows a word: text &quot;unlock&quot; and that word to the line.</span>
+            </div>
           </div>
           <h3 className="mt">Gear the monsters drop</h3>
           <div className="gear-grid">

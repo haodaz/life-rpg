@@ -520,3 +520,10 @@ button .ico, .cta .ico { margin-right: 2px; }
 @media (max-width: 760px) { .cc-races { flex-wrap: wrap; } .cc-note { max-width: none; width: 100%; } }
 
 .nudge .go { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+
+.pass { margin: 18px 0 6px; padding: 14px 16px; border-radius: 14px; background: linear-gradient(135deg, #fff4d6, #fbe6b8); border: 2px solid var(--gold); }
+.pass-head { display: flex; align-items: center; gap: 8px; font-family: var(--serif); font-size: 18px; color: var(--ink); }
+.pass-head .ico { color: var(--red); }
+.pass-head span { margin-left: auto; font-family: system-ui, sans-serif; font-weight: 800; font-size: 14px; color: var(--red); }
+.pass p { margin: 8px 0 10px; font-size: 14px; line-height: 1.5; }
+.pass-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--sub); }

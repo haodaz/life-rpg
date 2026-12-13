@@ -52,6 +52,7 @@ export async function takeTurn(opts: { playerKey: string; text: string; mirror: 
 
   const outcome = play(prev, opts.playerKey, opts.text, {
     now, rng: Math.random, stepsFor: (t) => steps.get(t), intent: got?.intent, answer: got?.answer, tz: opts.tz,
+    unlockWord: process.env.UNLOCK_WORD || undefined, // shown on the Stripe receipt; unset means nothing unlocks
   });
   if (opts.chatId) outcome.player.chatId = opts.chatId;
   if (outcome.intent === "profile") {

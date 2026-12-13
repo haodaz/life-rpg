@@ -14,7 +14,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
     name: p.name || "Nameless Hero", look: p.look ?? "hero_m", level, title: title(level), slain: p.slain, streak: p.streak,
     trophies: (p.trophies ?? {}) as Record<string, number>, gear: worn(p).map((g) => g.id), token,
     // the Ember Trials fight with real attributes, and real wins today buy extra runs
-    style: p.style, rebirth: !!p.rebirthUntil && new Date(p.rebirthUntil) > new Date(), stats: stats(p), winsToday: p.lastWinDay === dayKey(new Date(), p.tz) ? p.winsToday : 0,
+    pet: p.full && p.pet ? { name: p.pet.name, wins: p.pet.wins } : undefined, style: p.style, rebirth: !!p.rebirthUntil && new Date(p.rebirthUntil) > new Date(), stats: stats(p), winsToday: p.lastWinDay === dayKey(new Date(), p.tz) ? p.winsToday : 0,
   };
   return Response.json(hero, { headers: { "Cache-Control": "no-store" } });
 }
