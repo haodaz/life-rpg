@@ -15,6 +15,8 @@ Except every quest is something you actually need to get done.
 
 The website is a small walkable world: you wake in your own room upstairs at the Sleeping Dragon, choose your look, go down to the tavern where the Keeper explains the bargain, and step out into Hearthmoor. People speak first, then show you the quest board, the merchant, the Realm Gate, the wanted posters. Text "profile" to the line and your link opens the world in *your* room, with a trophy for every kind of monster you have really defeated and the gear you wear. The web only shows; only real deeds change it.
 
+You make your hero in the mirror upstairs: Human, Elf, Beastfolk or Dragonborn, a pixel standee whose hair, fur, scales, tunic and cloak are recoloured live (`scripts/pixelize_hero.mjs` locks each figure to `lib/heroPalette.ts`). Under the Realm Gate, the Ember Trials (`lib/trials.ts`) are a five-floor roguelike fought with the attributes your real wins have earned; you get one run a day and one more for every real win, so the only way to get stronger, or to get more tries, is out in real life. `/?open=trials` opens them directly.
+
 Built in code, after the approach of an earlier project: voxel props (`lib/voxel`, `lib/world3d/props.ts`), chibi sprite sheets made from generated turnarounds (`scripts/gen_hero.sh`, `scripts/build_sprite_sheet.mjs`), anime portraits for dialogue scenes.
 
 ## How it works

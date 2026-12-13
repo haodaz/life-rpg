@@ -8,7 +8,8 @@ import type { HeroKind, SpaceId, World } from "@/lib/world3d/engine";
 import Panel from "./Panel";
 import Talk from "./Talk";
 import Icon from "./Icon";
-import CharacterCreate from "./CharacterCreate";
+import CharacterCreate, { DEFAULT_STYLE, paintStandee, type HeroStyle } from "./CharacterCreate";
+import { lookWords } from "@/lib/heroes";
 import { art, lookPortrait, type PublicHero } from "@/lib/world";
 
 type StepId = "downstairs" | "keeper" | "board" | "gate" | "start";
@@ -21,6 +22,11 @@ const STEPS: { id: StepId; text: string; where: SpaceId }[] = [
 ];
 const KEY = "lrpg-guide";
 const PLACE: Record<SpaceId, string> = { home: "Your room · upstairs", tavern: "The Sleeping Dragon · tavern", square: "Hearthmoor · village square" };
+
+/** The look saved by the mirror, or null before the first visit. */
+function readStyle(): HeroStyle | null {
+  try { const v = JSON.parse(localStorage.getItem("lrpg-style") || "null"); return v && v.race ? { ...DEFAULT_STYLE, ...v } : null; } catch { return null; }
+}
 
 /** Where to point to get from `here` toward a step that happens in `there`. */
 function wayTo(here: SpaceId, there: SpaceId, id: string): string {
@@ -45,6 +51,7 @@ export default function GameWorld({ sms }: { sms: string | null }) {
   const [picking, setPicking] = useState(false);
   const [profile, setProfile] = useState<PublicHero | null>(null);
   const [nudge, setNudge] = useState(false);
+  const [wear, setWear] = useState<string | null>(null); // look words to text after the mirror
   const doneRef = useRef<StepId[]>([]);
 
   const current = STEPS.find((s) => !done.includes(s.id)) ?? null;
@@ -96,20 +103,28 @@ export default function GameWorld({ sms }: { sms: string | null }) {
       });
       world.current = w;
       let look: HeroKind | null = null;
+      let profileStyle: HeroStyle | null = null; // a hero's own link wears the look saved by text
       try { const k = localStorage.getItem("lrpg-hero"); if (k === "hero_f" || k === "hero_m") look = k; } catch {}
       if (token) {
         // A hero's own link: their room, their look, their trophies.
         const res = await fetch(`/api/hero/${encodeURIComponent(token)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         if (res && alive) {
           setProfile(res);
+          if (res.style) profileStyle = { ...DEFAULT_STYLE, ...res.style };
           w.setProfile(res);
           look = res.look;
           mark("downstairs");
         }
       }
       if (look) { w.setHero(look); setHeroKind(look); }
+      // walk the world as the hero made in the mirror
+      const saved = profileStyle ?? readStyle();
+      if (saved) paintStandee(saved).then((cv) => { if (alive) w?.setHeroCanvas(cv); });
       if (token || fresh) { w.go("home"); setSpace("home"); w.intro(); }
       if (!look) setPicking(true); // first visit: choose a look before anything else
+      // a shared link may open one screen straight away (/?open=trials, board or table)
+      const direct = new URLSearchParams(window.location.search).get("open");
+      if (direct && ["trials", "board", "table"].includes(direct) && look) setOpen(direct);
       setReady(true);
     });
     return () => { alive = false; w?.dispose(); };
@@ -185,7 +200,14 @@ export default function GameWorld({ sms }: { sms: string | null }) {
           Good morning, traveler! Over here.
         </div>
       )}
-      {nudge && !open && !picking && (
+      {wear && sms && !open && !picking && (
+        <div className="nudge wear">
+          <span>Your phone can show this hero on every card too.</span>
+          <a className="go" href={sms.replace(/body=[^&]*/, `body=${encodeURIComponent(`look ${wear}`)}`)} onClick={() => setTimeout(() => setWear(null), 400)}><Icon name="letter" size={15} /> Text &ldquo;look {wear}&rdquo;</a>
+          <button className="skip" onClick={() => setWear(null)}>Later</button>
+        </div>
+      )}
+      {nudge && !wear && !open && !picking && (
         <div className="nudge">
           <span>Your real chores join the game when you text them to the line. Try a practice duel here first?</span>
           <button className="go" onClick={() => { setNudge(false); setOpen("table"); }}>Try a quest now ▸</button>
@@ -205,8 +227,9 @@ export default function GameWorld({ sms }: { sms: string | null }) {
 
       {picking && (
         <CharacterCreate
+          raceLocked={!!readStyle() && !profile?.rebirth}
           initial={(() => { try { return JSON.parse(localStorage.getItem("lrpg-style") || "null"); } catch { return null; } })()}
-          onDone={(s) => { try { localStorage.setItem("lrpg-style", JSON.stringify(s)); } catch {} pickLook(s.race === "elf" || (s.race === "human" && s.body === 1) ? "hero_f" : "hero_m"); }}
+          onDone={(s) => { try { localStorage.setItem("lrpg-style", JSON.stringify(s)); } catch {} paintStandee(s).then((cv) => world.current?.setHeroCanvas(cv)); setWear(lookWords(s)); pickLook(s.race === "elf" || (s.race === "human" && s.body === 1) ? "hero_f" : "hero_m"); }}
         />
       )}
       {fade && <div className="door-fade"><span>{fade}</span></div>}

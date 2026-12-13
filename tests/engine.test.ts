@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { levelFromXp, morningReport, play, splitTodos, trapMessage, type Ctx, type Player } from "../lib/engine";
 import { parseWhen } from "../lib/when";
-import { toIntent } from "../lib/understand";
+import { noWeather, toIntent } from "../lib/understand";
 
 const at = (iso: string, roll = 0.9): Ctx => ({ now: new Date(iso), rng: () => roll });
 const DAY1 = "2026-12-12T15:00:00Z";
@@ -113,12 +113,14 @@ describe("life rpg engine", () => {
   });
 
   it("opens with a classic main menu and navigates by number", () => {
-    const { out } = run([["START", at(DAY1)], ["3", at(DAY1)], ["1", at(DAY1)]]);
-    expect(out[0][1]).toContain("1. Quest board");
-    expect(out[0][1]).toContain("Obvious exits");
-    expect(out[0][1]).toContain("3. Merchant");
-    expect(out[1][0]).toContain("THE MERCHANT");
-    expect(out[2][0]).toContain("Focus Potion is 15g. You have 10g");
+    // first contact is one message with the tavern card; the menu comes when asked
+    const { out } = run([["START", at(DAY1)], ["menu", at(DAY1)], ["3", at(DAY1)], ["1", at(DAY1)]]);
+    expect(out[0]).toHaveLength(1);
+    expect(out[1][0]).toContain("1. Quest board");
+    expect(out[1][0]).toContain("Obvious exits");
+    expect(out[1][0]).toContain("3. Merchant");
+    expect(out[2][0]).toContain("THE MERCHANT");
+    expect(out[3][0]).toContain("Focus Potion is 15g. You have 10g");
   });
 
   it("earns gold, buys and uses a focus potion that sets a real timer", () => {
@@ -183,7 +185,7 @@ describe("language and questions", () => {
   it("never turns a question into a monster", () => {
     const { p, out } = run([["START", at(DAY1)], ["how does this work?", at(DAY1)], ["what can I do", at(DAY1)]]);
     expect(p.monsters).toHaveLength(0);
-    expect(out[1][0]).toContain("I'm a game");
+    expect(out[1][0]).toContain("I only know quests"); // stays in character
   });
 
   it("answers '可以换语言吗' with the language picker, then switches", () => {
@@ -223,10 +225,12 @@ describe("language and questions", () => {
     expect(out[3][0]).toContain("你砍掉了报税九头蛇的一个头");
   });
 
-  it("menu replies carry a menu card", () => {
+  it("the welcome and the menu carry the tavern card", () => {
     const o = play(null, "h", "START", at(DAY1));
-    expect(o.replies[1].card?.kind).toBe("menu");
-    expect(o.replies[1].card?.lines).toContain("LANGUAGE");
+    expect(o.replies).toHaveLength(1);
+    expect(o.replies[0].card?.kind).toBe("menu");
+    const m = play(o.player, "h", "menu", at(DAY1));
+    expect(m.replies[0].card?.lines).toContain("LANGUAGE");
   });
 
   it("reads Chinese times", () => {
@@ -302,7 +306,7 @@ describe("language and questions", () => {
   it("hangs trophies by kind and lets the hero pick a look by text", () => {
     const { p, out } = run([["laundry, dishes", at(DAY1)], ["laundry done", at(DAY1)], ["dishes done", at(DAY1)], ["look", at(DAY1)], ["look 2", at(DAY1)]]);
     expect(p.trophies).toEqual({ golem: 1, kraken: 1 });
-    expect(out[3][0]).toContain("Red ribbon");
+    expect(out[3][0]).toContain("look beastfolk fox snow river crimson"); // plain "look" explains look words
     expect(p.look).toBe("hero_f");
   });
 
@@ -315,6 +319,14 @@ describe("language and questions", () => {
   });
 });
 
+describe("the world on the phone", () => {
+  it("a win sends Hearthlight home and points to the new trophy", () => {
+    const { out } = run([["START", at(DAY1)], ["laundry", at(DAY1)], ["laundry done", at(DAY1)]]);
+    expect(out[2][0]).toContain("Hearthlight flows back");
+    expect(out[2][0]).toContain("A new trophy hangs in your room upstairs: Laundry Golem");
+  });
+});
+
 describe("plain text on the phone", () => {
   it("never sends emoji, whatever the turn", () => {
     const now = new Date("2026-12-13T17:00:00Z");
@@ -324,5 +336,49 @@ describe("plain text on the phone", () => {
       p = o.player;
       for (const r of o.replies) expect(r.text).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}]/u);
     }
+  });
+});
+
+describe("the keeper never guesses the weather", () => {
+  it("drops scenery after the first sentence", () => {
+    expect(noWeather("I cannot see the weather, Hero. But the sky is quiet today. Tell me what you need to do.")).toBe("I cannot see the weather, Hero. Tell me what you need to do.");
+    expect(noWeather("英雄，累了就歇一歇。今晚的月光很温柔。先告诉我你今天想完成什么？")).toBe("英雄，累了就歇一歇。先告诉我你今天想完成什么？");
+  });
+});
+
+describe("mirror of rebirth", () => {
+  it("is sold by the merchant and opens the race choice for a day", () => {
+    const now = new Date("2026-12-13T17:00:00Z");
+    let o = play(null, "mirror", "START", { now, rng: () => 0.5 });
+    o.player.gold = 60;
+    o = play(o.player, "mirror", "buy mirror", { now, rng: () => 0.5 });
+    expect(o.replies[0].text).toContain("Mirror of Rebirth");
+    o = play(o.player, "mirror", "use mirror", { now, rng: () => 0.5 });
+    expect(o.replies[0].text).toContain("choose your people again");
+    expect(new Date(o.player.rebirthUntil!).getTime()).toBe(now.getTime() + 24 * 3600_000);
+  });
+});
+
+describe("your look on the phone", () => {
+  const now = new Date("2026-12-13T17:00:00Z");
+  const ctx = { now, rng: () => 0.5 };
+  it("reads look words and writes them back the same", async () => {
+    const { parseLook, lookWords } = await import("../lib/heroes");
+    const s = parseLook("look beastfolk rabbit snow river crimson")!;
+    expect(s).toMatchObject({ race: "beast", body: 3, fur: 1, tunic: 1, cloak: 0 });
+    expect(lookWords(s)).toBe("beastfolk rabbit snow river crimson");
+    expect(parseLook("elf wheat plum midnight")).toMatchObject({ race: "elf", hair: 2, tunic: 2, cloak: 1 });
+    expect(parseLook("look shiny")).toBeNull();
+  });
+  it("saves a look by text, draws it on the card, and keeps the race unless reborn", () => {
+    let o = play(null, "look", "START", ctx);
+    o = play(o.player, "look", "look elf wheat plum midnight", ctx);
+    expect(o.player.style).toMatchObject({ race: "elf", hair: 2 });
+    expect(o.replies[0].card?.hero.style?.race).toBe("elf");
+    o = play(o.player, "look", "look dragonborn crimson forest crimson", ctx);
+    expect(o.replies[0].text).toContain("Mirror of Rebirth");
+    expect(o.player.style?.race).toBe("elf");
+    o = play(o.player, "look", "look elf frost river pine", ctx);
+    expect(o.player.style).toMatchObject({ race: "elf", hair: 4 });
   });
 });

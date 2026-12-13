@@ -17,6 +17,8 @@ const HAIRBOX = box(flags.hairbox); // box where brown is hair even below the he
 const HEADSKIP = new Set((flags.headskip || "").split(",").filter(Boolean)); // ramps never used above the head line
 const STEELBOX = box(flags.steelbox); // if given, steel only inside it (grey skin is not a blade)
 const NOHAIR = flags.nohair ? flags.nohair.split(",").map(Number) : null; // box (fractions) where brown is never hair, e.g. a sword hilt
+const FURSAT = Number(flags.fursat || 0.36);
+const TUNIC_OK = !(flags.skip || "").split(",").includes("tunic");
 const H = Number(flags.h || 320), HEAD = Number(flags.head || 0.42), SCALE = Number(flags.scale || 3);
 
 // Read the ramps straight from the TS source so there is one palette.
@@ -38,6 +40,7 @@ const MEDIAN = Number(flags.median || 0);
 const clean = MEDIAN ? await sharp(trimmed).median(MEDIAN).toBuffer() : trimmed;
 const small = await sharp(clean).resize({ height: H, kernel: "lanczos3" }).raw().toBuffer({ resolveWithObject: true });
 const w = small.info.width, h = small.info.height, px = small.data;
+const orig = Uint8Array.from(px); // the picture before quantizing, for shading by lightness later
 
 const used = {};
 for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -45,6 +48,12 @@ for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
   if (px[i + 3] < 110) { px[i] = px[i + 1] = px[i + 2] = px[i + 3] = 0; continue; }
   const head = y < h * HEAD;
   const r = px[i], g = px[i + 1], b = px[i + 2];
+  // fur and skin share light peach tones: only a clearly saturated pixel may take a light fur step
+  const sat = (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(1, Math.max(r, g, b));
+  // hue in degrees: the tunic is the only green a hero wears, so a clearly green pixel is tunic
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), dl = mx - mn || 1;
+  const hue = mx === r ? (60 * ((g - b) / dl) + 360) % 360 : mx === g ? 60 * ((b - r) / dl) + 120 : 60 * ((r - g) / dl) + 240;
+  const green = TUNIC_OK && sat > 0.1 && hue > 65 && hue < 170 && !(flags.skin === "scale" && hue > 150);
   let best = null, bd = Infinity;
   for (const e of entries) {
     const inNoHair = NOHAIR && x >= NOHAIR[0] * w && x < NOHAIR[2] * w && y >= NOHAIR[1] * h && y < NOHAIR[3] * h;
@@ -53,6 +62,10 @@ for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if (inNoHair && e.ramp === "cloak") continue;
     if (head && flags.headcloak === "0" && e.ramp === "cloak") continue;
     if (head && e.ramp === "gold") continue;
+    if (green && e.ramp !== "tunic") continue;
+    // the darkest skin steps on a head are really brown hair (chestnut sits right next to skin shadow)
+    if (head && e.ramp === "skin" && (e.c[0] + e.c[1] + e.c[2]) < 470 && entries.some((x) => x.ramp === "hair")) continue;
+    if (e.ramp === "fur" && sat < FURSAT && (e.c[0] + e.c[1] + e.c[2]) > 450) continue;
     if (head && HEADSKIP.has(e.ramp)) continue;
     if (e.ramp === "hair" && inNoHair) continue;
     if (e.ramp === "steel" && STEELBOX && !(x >= STEELBOX[0] * w && x < STEELBOX[2] * w && y >= STEELBOX[1] * h && y < STEELBOX[3] * h)) continue;
@@ -94,6 +107,46 @@ for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
   [px[i], px[i + 1], px[i + 2]] = best.c; moved++;
 }
 used.movedToSkin = moved;
+
+// Parts by majority: each pixel first got its nearest colour, which splits one textured surface (a lock of hair,
+// a tunic) across several ramps. Broad surfaces are regions, so a pixel of a broad part takes the part most of
+// its neighbours have (ink lines, eyes, metal and blush are details and keep their own), then the step of that
+// part's ramp closest to its original lightness. Recolouring then changes whole regions, never a few specks.
+const BROAD = new Set(["hair", "fur", "skin", "tunic", "cloak", "leather", "cloth", "scale"]);
+const rampCols = Object.fromEntries(ramps.map((r) => [r.name, r.cols.map(rgb)]));
+const lum = (r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b;
+let reparted = 0;
+{
+  const partAt = new Array(w * h).fill(null);
+  for (let p = 0; p < w * h; p++) if (px[p * 4 + 3]) partAt[p] = byColor.get(key(p * 4))?.ramp ?? null;
+  const R = Number(flags.partr || 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = y * w + x, me = partAt[p];
+    if (!me || !BROAD.has(me)) continue;
+    const count = new Map(); let n = 0;
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const q = partAt[yy * w + xx];
+      if (!q || !BROAD.has(q)) continue;
+      count.set(q, (count.get(q) ?? 0) + 1); n++;
+    }
+    let best = me, bc = count.get(me) ?? 0;
+    for (const [k, c] of count) if (c > bc) { best = k; bc = c; }
+    if (best === me || bc < n * 0.6) continue;
+    // the region rules still hold: hair stays above the head line (or in a hair box), never leather on the head
+    const head = y < h * HEAD;
+    const inHairBox = HAIRBOX && x >= HAIRBOX[0] * w && x < HAIRBOX[2] * w && y >= HAIRBOX[1] * h && y < HAIRBOX[3] * h;
+    if (best === "hair" && !head && !inHairBox) continue;
+    if (best === "leather" && head && !inHairBox) continue;
+    if (!rampCols[best] || !entries.some((e) => e.ramp === best)) continue;
+    const i = p * 4, L = lum(orig[i], orig[i + 1], orig[i + 2]);
+    let step = rampCols[best][0], bd = Infinity;
+    for (const c of rampCols[best]) { const d = Math.abs(lum(c[0], c[1], c[2]) - L); if (d < bd) { bd = d; step = c; } }
+    [px[i], px[i + 1], px[i + 2]] = step; reparted++;
+  }
+}
+used.reparted = reparted;
 
 // Speckle: a tone halfway between two steps of a ramp flips pixel by pixel (a near checkerboard). On broad
 // surfaces (skin, scales, cloth) each pixel takes the rounded average step of its 3x3 neighbours on the same

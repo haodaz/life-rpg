@@ -68,4 +68,6 @@ export const KIND_ART: Record<string, string> = {
 };
 
 /** What the web world may show about a hero (no task text, no times): their room and their look. */
-export type PublicHero = { name: string; look: "hero_m" | "hero_f"; level: number; title: string; slain: number; streak: number; trophies: Record<string, number>; gear: string[]; token?: string };
+export type PublicHero = { name: string; look: "hero_m" | "hero_f"; level: number; title: string; slain: number; streak: number; trophies: Record<string, number>; gear: string[]; token?: string;
+  stats?: Record<"str" | "dex" | "con" | "int" | "wis" | "cha", number>; winsToday?: number; rebirth?: boolean;
+  style?: import("./heroes").HeroStyle };

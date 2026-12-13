@@ -3,11 +3,47 @@ import { ImageResponse } from "next/og";
 import type { Card, CardMonster, Slot } from "./engine";
 import { ICONS, SLOT_ICON, type IconName } from "./icons";
 import { KIND_ART, monsterArt } from "./world";
+import { HERO_RAMPS, SWATCHES, type Part } from "./heroPalette";
+import { bodyOf, type HeroStyle } from "./heroes";
+import sharp from "sharp";
 
 // Pictures on the card come from the site itself (monster art, the hero's face); no emoji.
 const BASE = (process.env.PUBLIC_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000")).replace(/\/$/, "");
 const monsterSrc = (m: CardMonster) => `${BASE}/art/${(m.kind && KIND_ART[m.kind]) || monsterArt(m.name)}.jpg`;
 const faceSrc = (look?: string) => `${BASE}/art/look-${look === "hero_f" ? 2 : 1}-face.png`;
+
+// ---------- the player's own standee, recoloured on the server (same exact-colour swap as the web mirror) ----------
+const PARTS: Part[] = ["hair", "tunic", "cloak", "fur", "scale"];
+const standeeCache = new Map<string, Promise<{ full: string; face: string } | null>>();
+function standeeFor(style: HeroStyle): Promise<{ full: string; face: string } | null> {
+  const key = JSON.stringify(style);
+  let p = standeeCache.get(key);
+  if (!p) {
+    p = (async () => {
+      const res = await fetch(`${BASE}/heroes/${bodyOf(style)}.png`);
+      if (!res.ok) return null;
+      const { data, info } = await sharp(Buffer.from(await res.arrayBuffer())).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      const map = new Map<number, number>();
+      for (const part of PARTS) {
+        const from = HERO_RAMPS[part], to = SWATCHES[part][style[part]]?.ramp ?? from;
+        from.forEach((f, i) => map.set(parseInt(f.slice(1), 16), parseInt((to[i] ?? f).slice(1), 16)));
+      }
+      for (let i = 0; i < data.length; i += 4) {
+        if (!data[i + 3]) continue;
+        const t = map.get((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+        if (t !== undefined) { data[i] = t >> 16; data[i + 1] = (t >> 8) & 255; data[i + 2] = t & 255; }
+      }
+      // enlarge with nearest neighbour here, so the card keeps crisp pixels whatever size it draws them at
+      const img = sharp(data, { raw: info });
+      const full = await img.clone().resize(info.width * 2, info.height * 2, { kernel: "nearest" }).png().toBuffer();
+      const face = await sharp(data, { raw: info }).extract({ left: 0, top: 0, width: info.width, height: Math.min(info.height, info.width) }).resize(info.width * 2, Math.min(info.height, info.width) * 2, { kernel: "nearest" }).png().toBuffer();
+      return { full: `data:image/png;base64,${full.toString("base64")}`, face: `data:image/png;base64,${face.toString("base64")}` };
+    })().catch(() => null);
+    standeeCache.set(key, p);
+  }
+  return p;
+}
+type Pics = { full?: string; face?: string };
 
 function Ico({ name, size, color }: { name: IconName; size: number; color: string }) {
   return (
@@ -91,11 +127,12 @@ function Monster({ m, wide }: { m: CardMonster; wide: boolean }) {
 
 const heroName = (card: Card) => ascii(card.hero.name ?? "", "HERO").toUpperCase() || "HERO";
 
-function HeroBar({ card }: { card: Card }) {
+function HeroBar({ card, pics }: { card: Card; pics: Pics }) {
   const h = card.hero;
   return (
-    <div style={win({ alignItems: "center", justifyContent: "space-between", marginTop: 12, padding: "18px 22px" })}>
-      <div style={{ display: "flex", flexDirection: "column" }}>
+    <div style={win({ alignItems: "center", justifyContent: "space-between", marginTop: 12, padding: "14px 22px" })}>
+      <img src={pics.face ?? faceSrc(h.look)} width={66} height={66} style={{ borderRadius: 999, border: `4px solid ${LINE}`, background: "#fff7e6", marginRight: 18 }} />
+      <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
         <div style={{ display: "flex", fontSize: 18 }}>{`${heroName(card)}  LV ${h.level}  ${h.title.toUpperCase()}`}</div>
         <div style={{ display: "flex", alignItems: "center", marginTop: 12, gap: 12 }}>
           <div style={{ display: "flex", fontSize: 14, color: GOLD }}>XP</div>
@@ -111,13 +148,20 @@ function HeroBar({ card }: { card: Card }) {
   );
 }
 
-function Portrait({ card, size = 170 }: { card: Card; size?: number }) {
+function Portrait({ card, pics, size = 170 }: { card: Card; pics: Pics; size?: number }) {
   const h = card.hero;
   return (
     <div style={win({ flexDirection: "column", alignItems: "center", justifyContent: "center", width: 300, background: WIN2, padding: 16 })}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: size, height: size, borderRadius: 999, background: GLOW }}>
-        <img src={faceSrc(h.look)} width={Math.round(size * 0.86)} height={Math.round(size * 0.86)} style={{ borderRadius: 999, border: `5px solid ${LINE}` }} />
-      </div>
+      {pics.full ? (
+        // the hero as they made themselves in the mirror, standing in warm light
+        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "center", width: 240, height: size + 60, background: GLOW }}>
+          <img src={pics.full} height={size + 56} style={{ objectFit: "contain" }} />
+        </div>
+      ) : (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: size, height: size, borderRadius: 999, background: GLOW }}>
+          <img src={faceSrc(h.look)} width={Math.round(size * 0.86)} height={Math.round(size * 0.86)} style={{ borderRadius: 999, border: `5px solid ${LINE}` }} />
+        </div>
+      )}
       <div style={{ display: "flex", fontSize: 16, marginTop: 14 }}>{heroName(card)}</div>
       <div style={{ display: "flex", fontSize: 13, marginTop: 10, color: DIM }}>{`LV ${h.level} ${h.title.toUpperCase()}`}</div>
       <div style={{ display: "flex", alignItems: "center", marginTop: 14, gap: 8 }}>
@@ -146,11 +190,11 @@ function GearRow({ gear }: { gear: string[] }) {
 const MENU_ICONS: IconName[] = ["sword", "scroll", "pouch", "pack", "trap", "book", "globe"];
 
 /** The tavern menu: hero portrait on the left, a command window with a cursor on the right. */
-function MenuView({ card }: { card: Card }) {
+function MenuView({ card, pics }: { card: Card; pics: Pics }) {
   return (
     <Frame title={ascii(card.banner, "LIFE RPG")} color={GOLD}>
       <div style={{ display: "flex", flex: 1, marginTop: 12, gap: 12 }}>
-        <Portrait card={card} />
+        <Portrait card={card} pics={pics} />
         <div style={win({ flexDirection: "column", flex: 1, justifyContent: "center", padding: "10px 26px", gap: 4 })}>
           {card.lines.slice(0, 7).map((l, i) => (
             <div key={i} style={{ display: "flex", alignItems: "center", height: 46 }}>
@@ -169,12 +213,12 @@ function MenuView({ card }: { card: Card }) {
 const STAT_ROWS: [string, string][] = [["str", "STR"], ["dex", "DEX"], ["con", "CON"], ["int", "INT"], ["wis", "WIS"], ["cha", "CHA"]];
 
 /** The character sheet: portrait plus six attributes grown from real wins. */
-function SheetView({ card }: { card: Card }) {
+function SheetView({ card, pics }: { card: Card; pics: Pics }) {
   const st = (card.hero.stats ?? {}) as Record<string, number>;
   return (
     <Frame title="CHARACTER SHEET">
       <div style={{ display: "flex", flex: 1, marginTop: 12, gap: 12 }}>
-        <Portrait card={card} size={150} />
+        <Portrait card={card} pics={pics} size={150} />
         <div style={win({ flexDirection: "column", flex: 1, justifyContent: "center", padding: "10px 30px", gap: 6 })}>
           {STAT_ROWS.map(([k, label]) => {
             const v = st[k] ?? 8;
@@ -196,9 +240,9 @@ function SheetView({ card }: { card: Card }) {
   );
 }
 
-export function CardView({ card }: { card: Card }) {
-  if (card.kind === "menu") return <MenuView card={card} />;
-  if (card.kind === "hero") return <SheetView card={card} />;
+export function CardView({ card, pics = {} }: { card: Card; pics?: Pics }) {
+  if (card.kind === "menu") return <MenuView card={card} pics={pics} />;
+  if (card.kind === "hero") return <SheetView card={card} pics={pics} />;
   const ms = card.monsters.slice(0, 4);
   const wide = ms.length === 1;
   const bannerColor = card.kind === "victory" ? GOLD : card.kind === "reminder" ? RED : INK;
@@ -207,14 +251,15 @@ export function CardView({ card }: { card: Card }) {
       <div style={win({ flex: 1, alignItems: "center", justifyContent: "space-around", background: `linear-gradient(180deg, ${WIN} 0%, ${WIN2} 100%)`, marginTop: 12, padding: "10px 16px" })}>
         {ms.length ? ms.map((m, i) => <Monster key={i} m={m} wide={wide} />) : <div style={{ display: "flex", fontSize: 20, color: DIM }}>THE REALM IS QUIET</div>}
       </div>
-      <HeroBar card={card} />
+      <HeroBar card={card} pics={pics} />
     </Frame>
   );
 }
 
 export async function renderCard(card: Card): Promise<Buffer> {
   const font = await pixelFont();
-  const img = new ImageResponse(<CardView card={card} />, {
+  const pics: Pics = (card.hero.style && (await standeeFor(card.hero.style))) || {};
+  const img = new ImageResponse(<CardView card={card} pics={pics} />, {
     width: W,
     height: H,
     fonts: [{ name: "Pixel", data: font, weight: 400, style: "normal" }],

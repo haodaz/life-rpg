@@ -1,6 +1,6 @@
 // The hero behind a private profile link, as the web world needs it for their room: name, look, trophies, gear.
 import { heroByToken } from "@/lib/game";
-import { title, worn, xpIntoLevel } from "@/lib/engine";
+import { dayKey, stats, title, worn, xpIntoLevel } from "@/lib/engine";
 import type { PublicHero } from "@/lib/world";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +13,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
   const hero: PublicHero = {
     name: p.name || "Nameless Hero", look: p.look ?? "hero_m", level, title: title(level), slain: p.slain, streak: p.streak,
     trophies: (p.trophies ?? {}) as Record<string, number>, gear: worn(p).map((g) => g.id), token,
+    // the Ember Trials fight with real attributes, and real wins today buy extra runs
+    style: p.style, rebirth: !!p.rebirthUntil && new Date(p.rebirthUntil) > new Date(), stats: stats(p), winsToday: p.lastWinDay === dayKey(new Date(), p.tz) ? p.winsToday : 0,
   };
   return Response.json(hero, { headers: { "Cache-Control": "no-store" } });
 }

@@ -6,26 +6,13 @@ import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 import { HERO_RAMPS, SWATCHES, type Part } from "@/lib/heroPalette";
 
-export type RaceId = "human" | "elf" | "beast" | "dragon";
-export type HeroStyle = { race: RaceId; body: number; hair: number; tunic: number; cloak: number; fur: number; scale: number };
-
-type Race = { id: RaceId; name: string; bodies: string[]; kin?: string[]; parts: Part[]; calling: string; line: string };
-const RACES: Race[] = [
-  { id: "human", name: "Human", bodies: ["human-1", "human-2"], parts: ["hair", "tunic", "cloak"], calling: "",
-    line: "Hearthmoor's own. No wings, no magic, only the stubborn habit of finishing things, and that is how every legend here began." },
-  { id: "elf", name: "Elf", bodies: ["elf-1"], parts: ["hair", "tunic", "cloak"], calling: "WIS",
-    line: "From the Whispering Woods. Elves never rush, and somehow everything still gets done: patient hands for the long, quiet quests." },
-  { id: "beast", name: "Beastfolk", bodies: ["beast-fox", "beast-cat", "beast-wolf", "beast-rabbit"], kin: ["Fox", "Cat", "Wolf", "Rabbit"], parts: ["fur", "tunic", "cloak"], calling: "DEX",
-    line: "The furred folk from the edge of the Whispering Woods. Sharp ears, quick paws: a chore is gone before anyone saw it start." },
-  { id: "dragon", name: "Dragonborn", bodies: ["dragon-1"], parts: ["scale", "tunic", "cloak"], calling: "CON",
-    line: "Hatched near Dragon's Peak, cousins of Ember by the hearth. They keep a promise the way dragons keep gold." },
-];
+import { DEFAULT_STYLE, RACES, type HeroStyle, type Race, type RaceId } from "@/lib/heroes";
+export { DEFAULT_STYLE, type HeroStyle, type RaceId };
 
 const PART_LABEL: Record<Part, string> = { hair: "Hair", tunic: "Tunic", cloak: "Cloak", fur: "Fur", scale: "Scales" };
 const STAT_ROW: [string, string][] = [["STR", "heavy quests"], ["DEX", "chores"], ["CON", "streaks, sleep"], ["INT", "study, bills"], ["WIS", "steps cut"], ["CHA", "calls, family"]];
 const ALL_PARTS: Part[] = ["hair", "tunic", "cloak", "fur", "scale"];
 
-export const DEFAULT_STYLE: HeroStyle = { race: "human", body: 0, hair: 0, tunic: 0, cloak: 0, fur: 0, scale: 0 };
 /** The second human build starts with ember-red hair, as drawn. */
 const startFor = (race: RaceId, body: number): HeroStyle => ({ ...DEFAULT_STYLE, race, body, hair: race === "human" && body === 1 ? 3 : 0 });
 
@@ -37,42 +24,44 @@ const load = (name: string) => {
   return p;
 };
 
-/** A standee repainted in a style, as a native-size canvas (null while it loads). */
-function useStandee(style: HeroStyle) {
+/** Paint a standee in a style: its swappable ramps recoloured by exact colour match, at native pixel size. */
+export async function paintStandee(style: HeroStyle): Promise<HTMLCanvasElement> {
   const race = RACES.find((r) => r.id === style.race) ?? RACES[0];
-  const name = race.bodies[Math.min(style.body, race.bodies.length - 1)];
+  const img = await load(race.bodies[Math.min(style.body, race.bodies.length - 1)]);
+  const c = document.createElement("canvas");
+  c.width = img.width; c.height = img.height;
+  const g = c.getContext("2d")!;
+  g.drawImage(img, 0, 0);
+  const map = new Map<number, number>();
+  for (const part of ALL_PARTS) {
+    const from = HERO_RAMPS[part], to = SWATCHES[part][style[part]]?.ramp ?? from;
+    from.forEach((f, i) => map.set(hex(f), hex(to[i] ?? f)));
+  }
+  const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+  for (let i = 0; i < px.length; i += 4) {
+    if (!px[i + 3]) continue;
+    const t = map.get((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]);
+    if (t !== undefined) { px[i] = t >> 16; px[i + 1] = (t >> 8) & 255; px[i + 2] = t & 255; }
+  }
+  g.putImageData(d, 0, 0);
+  return c;
+}
+
+/** A standee repainted in a style (null while it loads). */
+export function useStandee(style: HeroStyle) {
   const [cv, setCv] = useState<HTMLCanvasElement | null>(null);
   const k = JSON.stringify(style);
   useEffect(() => {
     let alive = true;
-    load(name).then((img) => {
-      if (!alive) return;
-      const c = document.createElement("canvas");
-      c.width = img.width; c.height = img.height;
-      const g = c.getContext("2d")!;
-      g.drawImage(img, 0, 0);
-      const map = new Map<number, number>();
-      for (const part of ALL_PARTS) {
-        const from = HERO_RAMPS[part], to = SWATCHES[part][style[part]]?.ramp ?? from;
-        from.forEach((f, i) => map.set(hex(f), hex(to[i] ?? f)));
-      }
-      const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
-      for (let i = 0; i < px.length; i += 4) {
-        if (!px[i + 3]) continue;
-        const t = map.get((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]);
-        if (t !== undefined) { px[i] = t >> 16; px[i + 1] = (t >> 8) & 255; px[i + 2] = t & 255; }
-      }
-      g.putImageData(d, 0, 0);
-      setCv(c);
-    });
+    paintStandee(style).then((c) => { if (alive) setCv(c); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, k]);
+  }, [k]);
   return cv;
 }
 
 /** The standee on screen; `face` draws only the head (a square from the top) for medallions. */
-function Standee({ canvas, className, face }: { canvas: HTMLCanvasElement | null; className: string; face?: boolean }) {
+export function Standee({ canvas, className, face }: { canvas: HTMLCanvasElement | null; className: string; face?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -86,12 +75,12 @@ function Standee({ canvas, className, face }: { canvas: HTMLCanvasElement | null
   return <canvas ref={ref} className={className} aria-hidden="true" />;
 }
 
-function RaceMedal({ race, on, pick }: { race: Race; on: boolean; pick: () => void }) {
+function RaceMedal({ race, on, locked, pick }: { race: Race; on: boolean; locked: boolean; pick: () => void }) {
   const cv = useStandee(startFor(race.id, 0));
   return (
-    <button className={on ? "cc-race on" : "cc-race"} onClick={pick} aria-pressed={on}>
+    <button className={`cc-race${on ? " on" : ""}${locked ? " locked" : ""}`} onClick={pick} aria-pressed={on} aria-disabled={locked}>
       <Standee canvas={cv} className="cc-race-face" face />
-      <span>{race.name}</span>
+      <span>{locked ? <Icon name="lock" size={13} /> : null} {race.name}</span>
     </button>
   );
 }
@@ -107,7 +96,12 @@ function BuildMedal({ style, body, label, on, pick }: { style: HeroStyle; body: 
   );
 }
 
-export default function CharacterCreate({ initial, onDone }: { initial?: Partial<HeroStyle> | null; onDone: (s: HeroStyle) => void }) {
+/**
+ * `raceLocked`: your people are chosen once, at the start. Afterwards the wardrobe mirror only changes colours;
+ * a Mirror of Rebirth (bought from the merchant by text) opens the choice again for a day.
+ */
+export default function CharacterCreate({ initial, onDone, raceLocked = false }: { initial?: Partial<HeroStyle> | null; onDone: (s: HeroStyle) => void; raceLocked?: boolean }) {
+  const [note, setNote] = useState(false);
   const [style, setStyle] = useState<HeroStyle>(() => {
     const s = { ...DEFAULT_STYLE, ...(initial ?? {}) };
     return RACES.some((r) => r.id === s.race) ? s : DEFAULT_STYLE;
@@ -121,12 +115,16 @@ export default function CharacterCreate({ initial, onDone }: { initial?: Partial
       <div className="cc-glow" />
 
       <header className="cc-head">
-        <p className="kicker">You wake in your room above the Sleeping Dragon</p>
-        <h2>Who looks back from the mirror?</h2>
+        <p className="kicker">{raceLocked ? "The wardrobe mirror" : "You wake in your room above the Sleeping Dragon"}</p>
+        <h2>{raceLocked ? "Change your colours" : "Who looks back from the mirror?"}</h2>
       </header>
 
       <nav className="cc-races" aria-label="People of the realm">
-        {RACES.map((r) => <RaceMedal key={r.id} race={r} on={r.id === style.race} pick={() => setStyle(startFor(r.id, 0))} />)}
+        {RACES.map((r) => {
+          const locked = raceLocked && r.id !== style.race;
+          return <RaceMedal key={r.id} race={r} on={r.id === style.race} locked={locked} pick={() => (locked ? setNote(true) : r.id !== style.race && setStyle(startFor(r.id, 0)))} />;
+        })}
+        {raceLocked && note ? <p className="cc-note">Your people were chosen when you first woke. A Mirror of Rebirth from the merchant (50 gold, by text) lets you choose again for a day.</p> : null}
       </nav>
 
       <Standee canvas={standee} className="cc-hero" />

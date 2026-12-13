@@ -29,6 +29,7 @@ export const ICONS = {
   amulet: "M6 3c0 5 3 8 6 9 3-1 6-4 6-9 M12 12l3.5 4.5L12 21l-3.5-4.5z",
   clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v5l3 2",
   arrow: "M5 12h14 M13 6l6 6-6 6",
+  mirror: "M12 2.5c3.6 0 6 3 6 7.2S15.6 17 12 17s-6-3.1-6-7.3S8.4 2.5 12 2.5z M12 17v4.5 M8.5 21.5h7 M9.5 7.5c.6-1.2 1.5-1.8 2.5-2",
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -36,4 +37,4 @@ export type IconName = keyof typeof ICONS;
 /** Gear is drawn by the slot it fills. */
 export const SLOT_ICON: Record<Slot, IconName> = { head: "helm", body: "tunic", hands: "glove", weapon: "sword", trinket: "amulet" };
 /** Merchant wares by item id. */
-export const ITEM_ICON: Record<string, IconName> = { potion: "potion", scroll: "scroll", shield: "shield", treat: "treat" };
+export const ITEM_ICON: Record<string, IconName> = { potion: "potion", scroll: "scroll", shield: "shield", treat: "treat", mirror: "mirror" };

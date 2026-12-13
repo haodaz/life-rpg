@@ -3,6 +3,7 @@
 // Speaks English and Chinese (player.lang); battle cards stay English (pixel font).
 
 import { growthLine, growthLineZh, hasCJK, spawnFor, stem, words, type Kind } from "./bestiary";
+import { RACES, lookWords, parseLook, sheetOf, type HeroStyle } from "./heroes";
 import { templateSteps } from "./steps";
 import { clock, clockZh, parseWhen, wall, whenLabel, whenLabelZh } from "./when";
 
@@ -59,6 +60,8 @@ export type Player = {
   web?: string; // secret token for the private hero page (/hero/<token>)
   trophies?: Partial<Record<Kind, number>>; // monsters defeated, by kind: they hang in the hero's room
   look?: "hero_m" | "hero_f"; // how the hero appears in the realm
+  rebirthUntil?: string; // ISO: a Mirror of Rebirth lets the web mirror change race until then
+  style?: HeroStyle; // the look made in the mirror (people, build, colours), drawn on every card
 };
 
 /** Replaced with the player's private hero-page link by the turn runner (it owns the token and the site URL). */
@@ -142,6 +145,7 @@ export const ITEMS: Item[] = [
   { id: "scroll", emoji: "📜", name: "Scroll of Splitting", zh: "分裂卷轴", price: 10, what: "Splits any monster into 3 small steps.", whatZh: "把任何怪物拆成 3 个小步骤。" },
   { id: "shield", emoji: "🛡️", name: "Rest Shield", zh: "休息之盾", price: 20, what: "One monster won't grow tonight. Rest is allowed.", whatZh: "选一只怪物今晚不长大。休息也是允许的。" },
   { id: "treat", emoji: "🍩", name: "Real Treat", zh: "真实奖励", price: 40, what: "A real-life reward. Go get that coffee, you earned it.", whatZh: "现实里的奖励：去买那杯咖啡，你值得。" },
+  { id: "mirror", emoji: "", name: "Mirror of Rebirth", zh: "重生之镜", price: 50, what: "For one day, the mirror in your room lets you choose your people again.", whatZh: "一天之内，你房间里的镜子允许你重新选择种族。" },
 ];
 
 export type Effect = { type: "screen" | "bubble"; name: string };
@@ -151,7 +155,7 @@ export type Card = {
   kind: "encounter" | "victory" | "hero" | "reminder" | "dawn" | "menu";
   banner: string;
   monsters: CardMonster[];
-  hero: { level: number; title: string; into: number; need: number; streak: number; slain: number; gold?: number; name?: string; stats?: Record<Stat, number>; gear?: string[]; look?: "hero_m" | "hero_f" };
+  hero: { level: number; title: string; into: number; need: number; streak: number; slain: number; gold?: number; name?: string; stats?: Record<Stat, number>; gear?: string[]; look?: "hero_m" | "hero_f"; style?: HeroStyle };
   lines: string[];
 };
 export type Reply = { text: string; effect?: Effect; card?: Card };
@@ -277,7 +281,7 @@ function sheetText(p: Player): string {
 
 function heroCard(p: Player): Card["hero"] {
   const { level, into, need } = xpIntoLevel(p.xp);
-  return { level, title: title(level), into, need, streak: p.streak, slain: p.slain, gold: gold(p), name: p.name, stats: stats(p), gear: worn(p).map((g) => g.slot), look: p.look };
+  return { level, title: title(level), into, need, streak: p.streak, slain: p.slain, gold: gold(p), name: p.name, stats: stats(p), gear: worn(p).map((g) => g.slot), look: p.look, style: p.style };
 }
 
 const cardMon = (m: Monster, dead = false): CardMonster => ({
@@ -451,7 +455,7 @@ export type Parsed =
   | { t: "question"; text: string }
   | { t: "name"; name: string }
   | { t: "profile"; reset: boolean }
-  | { t: "look"; to: "hero_m" | "hero_f" | null }
+  | { t: "look"; to: "hero_m" | "hero_f" | null; style?: HeroStyle | null; words?: string }
   | { t: "buy"; what: string } | { t: "use"; what: string; target: string | null }
   | { t: "todos"; text: string };
 
@@ -477,6 +481,8 @@ function parse(raw: string): Parsed {
   if (/^(?:new link|reset link|new profile link|换链接|新链接|重置链接)$/.test(l)) return { t: "profile", reset: true };
   const lk = l.match(/^(?:look|外观|换外观|形象)\s*([12])?$/);
   if (lk) return { t: "look", to: lk[1] === "1" ? "hero_m" : lk[1] === "2" ? "hero_f" : null };
+  const lw = l.match(/^(?:look|外观)\s+([a-z][a-z\s-]{2,80})$/);
+  if (lw) return { t: "look", to: null, style: parseLook(lw[1]), words: lw[1] };
   if (LANG_ASK.test(l)) return { t: "lang", to: null };
   if (TO_ZH.test(l)) return { t: "lang", to: "zh" };
   if (TO_EN.test(l)) return { t: "lang", to: "en" };
@@ -617,17 +623,14 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
     replies.push({
       text: S(p,
         "Life is an RPG. But you are the hero.\n\n" +
-        "The Keeper of the Sleeping Dragon sent word: \"Our realm runs on Hearthlight, made each time you finish a real deed in your world. Tell us what your world needs done.\"\n\n" +
-        "Text me today's quests, commas between them. Finish one, tell me, and you win the fight. Add a time and I'll text you when it's time to strike.\n\n" +
-        "Try: laundry at 7pm, tax form, call mom\nWhat name shall you be known by? Text: name Aria\n中文？Text 中文",
+        "The Keeper of the Sleeping Dragon looks up from the fire: \"Our realm lives on Hearthlight, and it only comes from deeds finished in your world. What does yours need done today?\"\n\n" +
+        "Text your quests, commas between:\nlaundry at 7pm, tax form, call mom\n\nAlso: menu · name Aria · 中文",
         "人生是一场 RPG，而你是主角。\n\n" +
-        "沉睡巨龙酒馆的守炉人捎来口信：「我们的世界靠炉光维系，而炉光来自你在现实里做完的每一件事。告诉我们，你的世界需要做什么。」\n\n" +
-        "把今天的任务发给我，用逗号隔开。做完一件告诉我，你就赢下这一战。写上时间，我会到点发消息叫你出击。\n\n" +
-        "试试：晚上7点洗衣服，报税，给妈妈打电话\n冒险者，你叫什么名字？发：我叫 阿瑞亚\nEnglish? Text English",
+        "沉睡巨龙酒馆的守炉人从炉火边抬起头：「我们的世界靠炉光活着，而炉光只来自你在现实里做完的事。你的世界今天需要做什么？」\n\n" +
+        "把任务发给我，用逗号隔开：\n晚上7点洗衣服，报税，给妈妈打电话\n\n还可以：菜单 · 我叫 阿瑞亚 · English",
       ),
+      card: menuCard(p),
     });
-    p.menu = "main";
-    replies.push(menuReply(p));
     return { player: p, replies, intent: "welcome" };
   }
 
@@ -674,10 +677,32 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
     }
 
     case "look": {
+      if (parsed.words !== undefined) {
+        const st = parsed.style;
+        if (!st) {
+          replies.push({ text: S(p, `The mirror doesn't know that look. Try: look elf wheat plum midnight (people, then colours), or make one in the mirror upstairs on the web.`, "镜子认不出这个样子。试试：look elf wheat plum midnight（先种族，再颜色），或者在网页楼上的镜子里捏一个。") });
+          return { player: p, replies, intent: "look-unknown" };
+        }
+        const reborn = !!p.rebirthUntil && new Date(p.rebirthUntil) > ctx.now;
+        if (p.style && p.style.race !== st.race && !reborn) {
+          const was = RACES.find((x) => x.id === p.style!.race)!;
+          replies.push({ text: S(p, `Your people were chosen when you first woke: you are ${was.name}. The merchant's Mirror of Rebirth (50g) lets you choose again. Colours you can change any time.`, `你醒来时就选定了种族：${was.zh}。商人的重生之镜（50g）能让你重新选择。颜色随时可以换。`) });
+          return { player: p, replies, intent: "look-locked" };
+        }
+        if (p.style && p.style.race !== st.race && reborn) p.rebirthUntil = undefined;
+        p.style = st;
+        p.look = sheetOf(st);
+        const race = RACES.find((x) => x.id === st.race)!;
+        replies.push({
+          text: S(p, `The mirror ripples, and there you are: ${lookWords(st).replace(/^\S+/, race.name)}. Every card and your room upstairs will show you like this.`, `镜面泛起涟漪，镜中的你：${race.zh}，${lookWords(st).split(" ").slice(1).join(" ")}。以后每张卡和你楼上的房间都会是这个样子。`),
+          card: card(p, "hero", "HERO", []),
+        });
+        return { player: p, replies, intent: "look" };
+      }
       if (!parsed.to) {
         replies.push({ text: S(p,
-          `${banner("YOUR LOOK")}\n1. Red headband\n2. Red ribbon\n\nText "look 1" or "look 2". It shows in your room and on your page.`,
-          `${banner("外观")}\n1. 红头带\n2. 红丝带\n\n发「外观 1」或「外观 2」。你的房间和主页会跟着变。`) });
+          `${banner("YOUR LOOK")}\n${p.style ? `Now: ${lookWords(p.style)}\n\n` : ""}Make yourself in the mirror upstairs on the web, then tap its "wear it" button. Or text a look yourself: people, then colours.\nlook human chestnut forest crimson\nlook beastfolk fox snow river crimson`,
+          `${banner("外观")}\n${p.style ? `现在：${lookWords(p.style)}\n\n` : ""}在网页楼上的镜子里捏好，点「穿上这身」就行。也可以直接发：先种族，再颜色。\nlook human chestnut forest crimson\nlook beastfolk fox snow river crimson`) });
         return { player: p, replies, intent: "look-ask" };
       }
       p.look = parsed.to;
@@ -691,8 +716,8 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
         text: answer
           ? `${answer}`
           : S(p,
-            "I'm a game, not a chatbot, so I only know game moves:\n• to-dos with commas → monsters\n• \"laundry done\" → strike\n• \"menu\" → shop, bag, traps, language\n• \"中文\" → 切换到中文",
-            "我是一个游戏，不是聊天机器人，只听得懂游戏指令：\n• 要做的事用逗号隔开 → 出现怪物\n• 「洗衣服做完了」→ 打倒它\n• 「菜单」→ 商店、背包、陷阱、语言\n• 「English」→ switch to English",
+            "The Keeper smiles and pours you something warm. \"Out here I only know quests, Hero.\"\n• list to-dos with commas: they become monsters\n• \"laundry done\": strike one down\n• \"menu\": merchant, pack, traps, language",
+            "守炉人笑了笑，给你倒了杯热的。「在这儿，我只懂任务，英雄。」\n• 要做的事用逗号隔开：它们会变成怪物\n• 「洗衣服做完了」：打倒一只\n• 「菜单」：商人、行囊、陷阱、语言",
           ),
       });
       return { player: p, replies, intent: "question" };
@@ -989,6 +1014,7 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
   const before = levelFromXp(p.xp);
   const lines: string[] = [];
   const fallen: CardMonster[] = [];
+  const newTrophies: string[] = []; // first of their kind: they go up on the wall of the hero's room
   let effect: Effect | undefined;
 
   if (action === "skip") {
@@ -1028,6 +1054,7 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
     p.monsters = p.monsters.filter((x) => x.id !== m.id);
     p.reminders = (p.reminders ?? []).filter((r) => r.monsterId !== m.id);
     fallen.push(cardMon(m, true));
+    if (!p.trophies?.[m.kind]) newTrophies.push(mn(p, m));
     p.trophies = { ...(p.trophies ?? {}), [m.kind]: (p.trophies?.[m.kind] ?? 0) + 1 };
     feat(p, STAT_OF[m.kind] ?? "dex");
     if (m.steps) feat(p, "wis");
@@ -1043,9 +1070,16 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
     if (drop) lines.push(drop);
     win(p, ctx);
   }
+  if (fallen.length) {
+    lines.push(S(p, "Hearthlight flows back to the Sleeping Dragon.", "炉光流回了沉睡巨龙酒馆。"));
+    if (newTrophies.length) {
+      const where = p.web ? "" : S(p, ` Text "profile" to see it.`, "发「主页」去看看。");
+      lines.push(S(p, `A new trophy hangs in your room upstairs: ${newTrophies.join(", ")}.${where}`, `你楼上的房间挂起了新的战利品：${newTrophies.join("、")}。${where}`));
+    }
+  }
   p.xp += gained;
   const after = levelFromXp(p.xp);
-  let bannerText = fallen.length ? "VICTORY" : "HIT";
+  let bannerText = fallen.length ? "VICTORY" : action === "hit" ? "A HEAD FALLS" : "STRUCK";
   if (after > before) {
     const newTitle = title(after) !== title(before) ? S(p, `\nYou are now a ${title(after)}.`, `\n你现在是${TITLE_ZH[title(after)]}了。`) : "";
     lines.push(`\n${banner(S(p, `LEVEL UP · Lv${after}`, `升级 · Lv${after}`))}${newTitle}`);
@@ -1225,6 +1259,18 @@ function useItem(p: Player, it: Item, target: string | null, replies: Reply[], c
       effect: { type: "screen", name: "sparkles" },
     });
     return { player: p, replies, intent: "use-potion" };
+  }
+  if (it.id === "mirror") {
+    spend();
+    p.rebirthUntil = new Date(ctx.now.getTime() + 24 * 3600_000).toISOString();
+    replies.push({
+      text: S(p,
+        `The Mirror of Rebirth hums in your hands. Until this time tomorrow, the mirror in your room lets you choose your people again. Text "profile" for the link.`,
+        "重生之镜在你手里嗡嗡作响。到明天这个时候之前，你房间里的镜子允许你重新选择种族。发「主页」拿链接。",
+      ),
+      effect: { type: "screen", name: "sparkles" },
+    });
+    return { player: p, replies, intent: "use-mirror" };
   }
   if (it.id === "treat") {
     spend();

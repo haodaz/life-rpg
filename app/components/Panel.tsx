@@ -9,6 +9,7 @@ import LiveTurns from "./LiveTurns";
 import Talk, { type TalkLine } from "./Talk";
 import Icon from "./Icon";
 import QuestStory from "./QuestStory";
+import Trials from "./Trials";
 import { ITEM_ICON, SLOT_ICON } from "@/lib/icons";
 
 /** People you can talk to: they speak first, then (if there is one) lead you to the thing beside them. */
@@ -50,6 +51,7 @@ const HEROES = [["hero-1", "Wanderer", 1], ["hero-2", "Squire", 3], ["hero-3", "
 export default function Panel({ id, sms, hero, look, onClose, onOpen }: { id: string; sms: string | null; hero?: PublicHero | null; look?: "hero_m" | "hero_f"; onClose: () => void; onOpen: (id: string) => void }) {
   if (id === "keeper") return <KeeperTalk sms={sms} look={look} onClose={onClose} />;
   if (id === "board") return <QuestStory sms={sms} onClose={onClose} onOpen={onOpen} />;
+  if (id === "trials") return <Trials stats={hero?.stats ?? { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }} winsToday={hero ? hero.winsToday ?? 0 : null} onClose={onClose} />;
   if (id === "merchant-talk") return <MerchantTalk onClose={onClose} onOpen={onOpen} />;
   const npc = NPCS[id];
   if (npc) {
@@ -184,6 +186,8 @@ function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero:
           <p className="kicker">The Realm Gate</p>
           <h2>Regions open as you grow</h2>
           <p className="sub">The only way to level is to finish real things. Text &quot;profile&quot; to see your own realm.</p>
+          <button className="cta trials-cta" onClick={() => onOpen("trials")}><Icon name="sword" size={18} /> Enter the Ember Trials</button>
+          <p className="sub small">Five floors under the gate, fought with your real attributes. One run a day, one more for every real win.</p>
           <div className="regions">
             {REGIONS.map((r) => (
               <div key={r.art} className={r.level > 1 ? "region locked" : "region"}>

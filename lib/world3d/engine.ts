@@ -132,6 +132,40 @@ class Actor {
   dispose() { this.tex?.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.geometry.dispose(); }
 }
 
+/** What the world needs from anything that walks: a sheet-driven Actor or the player's own standee. */
+type Walker = { mesh: THREE.Object3D; dir: Dir5; flip: boolean; running: boolean; update(t: number): void; dispose(): void };
+
+/**
+ * The hero as the player made them in the mirror: their palette-recoloured pixel standee on a billboard, about as
+ * tall as the chibi sheets. One front view, so it walks the way paper dolls do: a hop and a squash on each step,
+ * mirrored when heading left.
+ */
+class StandeeActor implements Walker {
+  mesh = new THREE.Group();
+  private body: THREE.Mesh;
+  private tex: THREE.CanvasTexture;
+  dir: Dir5 = "F";
+  flip = false;
+  running = false;
+  constructor(canvas: HTMLCanvasElement, height = 1.95) {
+    this.tex = new THREE.CanvasTexture(canvas);
+    this.tex.magFilter = THREE.NearestFilter; this.tex.minFilter = THREE.NearestFilter; this.tex.generateMipmaps = false; this.tex.colorSpace = THREE.SRGBColorSpace;
+    const w = height * (canvas.width / canvas.height);
+    const geo = new THREE.PlaneGeometry(w, height);
+    geo.translate(0, height / 2, 0);
+    this.body = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide }));
+    this.body.renderOrder = 2;
+    this.mesh.add(this.body);
+  }
+  update(t: number) {
+    const hop = this.running ? Math.abs(Math.sin(t * 11)) : 0;
+    this.body.position.y = hop * 0.09;
+    const breathe = this.running ? 0 : Math.sin(t * 2.2) * 0.012;
+    this.body.scale.set((this.flip ? -1 : 1) * (1 + hop * 0.03), 1 - hop * 0.04 + breathe, 1);
+  }
+  dispose() { this.tex.dispose(); (this.body.material as THREE.Material).dispose(); this.body.geometry.dispose(); }
+}
+
 /** Facing among the five drawn views, from a move direction in camera space (sr: screen-right, sf: toward camera). */
 function facing(sr: number, sf: number): { dir: Dir5; flip: boolean } {
   const a = Math.abs(Math.atan2(sr, sf)) * (180 / Math.PI); // 0 = toward camera, 180 = away
@@ -152,8 +186,9 @@ export class World {
   private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
   private root = new THREE.Group();
   private handles: SpriteStackHandle[] = [];
-  private actors: Actor[] = [];
-  private hero!: Actor;
+  private actors: Walker[] = [];
+  private hero!: Walker;
+  private heroCanvas: HTMLCanvasElement | null = null;
   private heroShadow!: THREE.Mesh;
   private npcs: { a: Actor; t: number; rate: number; poses: number[] }[] = [];
   private hits: { mesh: THREE.Mesh; spot: Hotspot }[] = [];
@@ -214,7 +249,7 @@ export class World {
     this.def = space === "tavern" ? this.buildTavern() : space === "home" ? this.buildHome() : this.buildSquare();
     this.scene.background = new THREE.Color(this.def.fill);
     this.setBackdrop(this.def.backdrop, this.def.fill);
-    this.hero = this.addActor(`chr_${this.heroKind}`);
+    this.hero = this.makeHero();
     this.heroShadow = shadowBlob(0.42);
     this.root.add(this.heroShadow);
     let [sx, sz] = this.def.spawn;
@@ -282,11 +317,30 @@ export class World {
   setHero(kind: HeroKind) {
     if (kind === this.heroKind) return;
     this.heroKind = kind;
+    if (!this.heroCanvas) this.swapHero();
+  }
+
+  /** Walk as the hero made in the mirror (their recoloured standee); null goes back to the sheet sprites. */
+  setHeroCanvas(canvas: HTMLCanvasElement | null) {
+    this.heroCanvas = canvas;
+    this.swapHero();
+  }
+
+  private makeHero(): Walker {
+    if (!this.heroCanvas) return this.addActor(`chr_${this.heroKind}`);
+    const a = new StandeeActor(this.heroCanvas);
+    this.root.add(a.mesh);
+    this.actors.push(a);
+    return a;
+  }
+
+  private swapHero() {
+    if (!this.hero) return;
     const pos = this.hero.mesh.position.clone();
     this.root.remove(this.hero.mesh);
     this.hero.dispose();
     this.actors = this.actors.filter((a) => a !== this.hero);
-    this.hero = this.addActor(`chr_${kind}`);
+    this.hero = this.makeHero();
     this.hero.mesh.position.copy(pos);
   }
 
