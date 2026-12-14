@@ -5,7 +5,6 @@ import { Linkify } from "./Linkify";
 import { useEffect, useRef, useState } from "react";
 
 const ASI = "https://asi1.ai/ai/quest-keeper";
-const ASI_ADDRESS = "https://asi1.ai/ai/agent1qdl036vwd2rl6k2zzqw46jphum59cpzuznlh76mtcpjqg0d0ytgh6hwp4z9";
 const AGENTVERSE = "https://agentverse.ai/agents/details/agent1qdl036vwd2rl6k2zzqw46jphum59cpzuznlh76mtcpjqg0d0ytgh6hwp4z9/profile";
 const REPO = "https://github.com/haodaz/quest-keeper";
 const CHIPS = ["laundry, tax form, call mom", "laundry done", "hit tax", "talk I feel behind this week", "status"];
@@ -37,8 +36,14 @@ export default function QuestKeeperChat() {
     setCards((c) => [...c, { me: msg }]);
     const t0 = performance.now();
     try {
-      const r = await fetch("/api/brain", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: msg, session }) });
-      const j = await r.json();
+      const ask = () => fetch("/api/brain", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: msg, session }) }).then((x) => x.json());
+      let j = await ask();
+      // a brand-new hero gets the welcome first: if they opened with something real, play it too so it is not dropped
+      const welcome = (j.turns?.[0]?.replies ?? []) as { text: string }[];
+      if (welcome.some((x) => x.text.includes("But you are the hero.")) && !/^(start|hi|hello|hey|help|menu|你好|开始)[!.！。\s]*$/i.test(msg.trim())) {
+        const k = await ask();
+        if (k.turns?.[0]) { k.turns[0].replies = [...welcome, ...(k.turns[0].replies ?? [])]; j = k; }
+      }
       const ms = Math.round(performance.now() - t0);
       const turn = j.turns?.[0];
       if (!turn) throw new Error(j.error || "no reply");
@@ -64,7 +69,7 @@ export default function QuestKeeperChat() {
         <h1>Quest Keeper</h1>
         <p className="qk-sub">Tell it your to-dos. Each becomes a monster with a level; big ones split into first steps. Say “laundry done” and it strikes, keeps your XP and streak, and remembers your board.</p>
         <div className="qk-links">
-          <a className="cta small" href={ASI_ADDRESS} target="_blank" rel="noreferrer">Hire it in ASI:One</a>
+          <a className="cta small" href={ASI} target="_blank" rel="noreferrer">Hire it in ASI:One</a>
           <a href={ASI} target="_blank" rel="noreferrer">@quest-keeper</a>
           <a href={AGENTVERSE} target="_blank" rel="noreferrer">Agentverse profile</a>
           <a href={REPO} target="_blank" rel="noreferrer">source</a>
