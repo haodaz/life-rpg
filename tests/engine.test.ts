@@ -494,3 +494,13 @@ describe("plan my day and counsel (pass)", () => {
     expect(isCrisis("laundry is killing me lol")).toBe(false);
   });
 });
+
+import { isPlainList } from "../lib/game";
+describe("plain lists", () => {
+  it("knows a comma list is to-dos and a question is not", () => {
+    expect(isPlainList("water plants, tax form, call grandma")).toBe(true);
+    expect(isPlainList("洗衣服，报税，给妈妈打电话")).toBe(true);
+    expect(isPlainList("what can I do, keeper?")).toBe(false);
+    expect(isPlainList("I feel tired today")).toBe(false);
+  });
+});

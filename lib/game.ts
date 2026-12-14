@@ -72,9 +72,11 @@ export async function takeTurn(opts: { playerKey: string; text: string; mirror: 
   const rule = ruleIntent(opts.text);
   // A message that sounds like a crisis never becomes a monster or a model's improvisation, for any player.
   const crisis = isCrisis(opts.text) && rule !== "counsel";
-  const got = crisis
+  const asked = crisis
     ? { intent: { t: "question" as const, text: "" }, answer: crisisReply(prev?.lang === "zh" || /[\u3400-\u9fff]/.test(opts.text)) }
     : rule === "todos" || rule === "question" ? await understand(opts.text, prev) : null;
+  // A plain list ("water plants, tax form, call grandma") is always to-dos: if the model chats back instead, the rules win.
+  const got = !crisis && asked?.intent.t === "question" && isPlainList(opts.text) ? null : asked;
 
   // Big new monsters get model-written steps, fetched in parallel, capped at a few seconds.
   const steps = new Map<string, string[]>();
@@ -179,4 +181,11 @@ export async function tick(send: (chatId: string, r: Reply) => Promise<boolean>,
     if (changed) await store.set(key, p);
   }
   return sent;
+}
+
+/** Two to eight short comma-separated items with no question in sight. */
+export function isPlainList(text: string): boolean {
+  if (/[?？]/.test(text)) return false;
+  const parts = text.split(/[,，、;；]/).map((x) => x.trim()).filter(Boolean);
+  return parts.length >= 2 && parts.length <= 8 && parts.every((x) => x.split(/\s+/).length <= 6 && x.length <= 40);
 }
