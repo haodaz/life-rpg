@@ -74,6 +74,8 @@ export type Player = {
 
 /** Replaced with the player's private hero-page link by the turn runner (it owns the token and the site URL). */
 export const PROFILE_URL = "{{PROFILE_URL}}";
+/** Replaced with the hero's private calendar feed (webcal://...) by the turn runner, like PROFILE_URL. */
+export const CALENDAR_URL = "{{CALENDAR_URL}}";
 /** Replaced by the turn runner with this hero's place on the Hearth Board (it can read the other heroes). */
 export const RANK_LINE = "{{RANK_LINE}}";
 /** Replaced by the turn runner with the Keeper's counsel (a model reply, or a fixed careful one in a crisis). */
@@ -398,7 +400,7 @@ const helpText = (p: Player) =>
       "• 「English」→ switch to English"
     : `${banner("HOW TO FIGHT")}\n` +
       "• Text to-dos, commas between → monsters appear\n" +
-      "• \"laundry at 7pm\" → I set a trap and text you then\n" +
+      "• \"laundry at 7pm\" → I set a trap and text you then (\"calendar\" puts traps in your phone calendar)\n" +
       "• \"laundry done\" / \"done 2\" → strike it down\n" +
       "• \"hit tax\" → cut one head off a big one\n" +
       "• \"skip tax\" → retreat (it grows overnight)\n" +
@@ -469,7 +471,7 @@ export type Parsed =
   | { t: "heads"; target: string | null }
   | { t: "act"; action: "done" | "hit" | "skip"; target: string | null }
   | { t: "pick"; nums: number[] }
-  | { t: "menu" } | { t: "shop" } | { t: "bag" } | { t: "traps" }
+  | { t: "menu" } | { t: "shop" } | { t: "bag" } | { t: "traps" } | { t: "calendar" }
   | { t: "lang"; to: Lang | null }
   | { t: "question"; text: string }
   | { t: "name"; name: string }
@@ -495,6 +497,7 @@ function parse(raw: string): Parsed {
   if (["shop", "store", "market", "商店", "商城"].includes(l)) return { t: "shop" };
   if (["bag", "items", "backpack", "背包", "道具"].includes(l)) return { t: "bag" };
   if (["traps", "reminders", "alarms", "陷阱", "提醒"].includes(l)) return { t: "traps" };
+  if (["calendar", "cal", "ics", "add to calendar", "日历", "加到日历"].includes(l)) return { t: "calendar" };
   const pn = raw.trim().match(/^(?:name pet|pet name|宠物叫|给宠物起名)\s+(.{1,20})$/i);
   if (pn) return { t: "pet", name: pn[1].trim() };
   const nm = text.match(/^(?:name|my name is|call me|我叫|叫我|我的名字是|名字)\s*[:：]?\s*(.{1,30})$/i);
@@ -703,6 +706,17 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
       const { level } = xpIntoLevel(p.xp);
       replies.push({ text: S(p, `So be it. Hail, ${p.name} the ${title(level)}!`, `好。向你致敬，${titleFor(p, level)}${p.name}！`) });
       return { player: p, replies, intent: "name" };
+    }
+
+    case "calendar": {
+      const n = (p.reminders ?? []).filter((r) => (r.kind ?? "trap") === "trap" && new Date(r.at) >= ctx.now).length;
+      replies.push({
+        text: S(p,
+          `${banner("TRAPS IN YOUR CALENDAR")}\nTap to subscribe; every trap you set shows up with an alarm, and it stays in sync:\n${CALENDAR_URL}\n\n${n ? `${n} trap${n === 1 ? "" : "s"} waiting now.` : `No traps yet. Text "laundry at 7pm" to set one.`} The link is private, like your hero page.`,
+          `${banner("陷阱进日历")}\n点一下订阅，你设的每个陷阱都会带闹钟出现在日历里，自动同步：\n${CALENDAR_URL}\n\n${n ? `现在有 ${n} 个陷阱在等着。` : "还没有陷阱。发「晚上7点洗衣服」就能设一个。"}这个链接是私人的，和英雄主页一样。`,
+        ),
+      });
+      return { player: p, replies, intent: "calendar" };
     }
 
     case "profile": {

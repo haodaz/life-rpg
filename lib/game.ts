@@ -5,7 +5,7 @@ import { COUNSEL_LINE, RANK_LINE, dayKey, title as titleOf, xpIntoLevel as xpInt
 import { epithet, weekKey, type BoardRow } from "./hearthboard";
 import { RACES } from "./heroes";
 import { crisisReply, isCrisis, keeperCounsel } from "./counsel";
-import { PROFILE_URL, morningReport, play, ruleIntent, splitTodos, todoPreview, trapMessage, type Outcome, type Player, type Reply } from "./engine";
+import { CALENDAR_URL, PROFILE_URL, morningReport, play, ruleIntent, splitTodos, todoPreview, trapMessage, type Outcome, type Player, type Reply } from "./engine";
 import { understand } from "./understand";
 import { parseWhen } from "./when";
 import { spawnFor } from "./bestiary";
@@ -92,13 +92,14 @@ export async function takeTurn(opts: { playerKey: string; text: string; mirror: 
     unlockWord: process.env.UNLOCK_WORD || undefined, // shown on the Stripe receipt; unset means nothing unlocks
   });
   if (opts.chatId) outcome.player.chatId = opts.chatId;
-  if (outcome.intent === "profile") {
+  if (outcome.intent === "profile" || outcome.intent === "calendar") {
     // Mint (or re-mint) the private hero-page token; the old one stops resolving.
     if (prev?.web && prev.web !== outcome.player.web) await store.set(`hero:${prev.web}`, null);
     if (!outcome.player.web) outcome.player.web = randomBytes(12).toString("base64url");
     await store.set(`hero:${outcome.player.web}`, opts.playerKey);
     const url = `${siteUrl()}/?h=${outcome.player.web}`; // opens the world in the hero's own room
-    for (const r of outcome.replies) r.text = r.text.split(PROFILE_URL).join(url);
+    const cal = `${siteUrl().replace(/^https?:/, "webcal:")}/api/calendar/${outcome.player.web}.ics`; // phones subscribe to webcal://
+    for (const r of outcome.replies) r.text = r.text.split(PROFILE_URL).join(url).split(CALENDAR_URL).join(cal);
   }
   if (outcome.intent === "counsel") {
     const zh = outcome.player.lang === "zh" || /[\u3400-\u9fff]/.test(opts.text);

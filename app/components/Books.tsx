@@ -49,6 +49,7 @@ const WORDS: { name: string; icon: IconName; line: string; words: Word[] }[] = [
   { name: "Hero", icon: "helm", line: "Who you are, what you carry, where you stand.", words: [
     { say: "status", does: "Your character card: level, attributes, gear, gold." },
     { say: "profile", does: "A link to your own room in this world." },
+    { say: "calendar", does: "Your traps in your phone's calendar, with alarms, kept in sync." },
     { say: "rank", does: "Where your epithet stands on this week's Hearth Board." },
     { say: "talk I'm stuck", does: "Tell the Keeper what weighs on you. A few kind lines back, and sharing it makes your hero stronger: WIS +1, once a day." },
     { say: "shop", does: "The merchant's wares. Then \"buy potion\" or \"use scroll on tax\"." },
