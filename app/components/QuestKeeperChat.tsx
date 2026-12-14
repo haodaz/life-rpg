@@ -8,7 +8,7 @@ const ASI = "https://asi1.ai/ai/quest-keeper";
 const ASI_ADDRESS = "https://asi1.ai/ai/agent1qdl036vwd2rl6k2zzqw46jphum59cpzuznlh76mtcpjqg0d0ytgh6hwp4z9";
 const AGENTVERSE = "https://agentverse.ai/agents/details/agent1qdl036vwd2rl6k2zzqw46jphum59cpzuznlh76mtcpjqg0d0ytgh6hwp4z9/profile";
 const REPO = "https://github.com/haodaz/quest-keeper";
-const CHIPS = ["laundry, tax form, call mom", "laundry done", "hit tax", "plan", "status"];
+const CHIPS = ["laundry, tax form, call mom", "laundry done", "hit tax", "talk I feel behind this week", "status"];
 
 type Card = { me?: string; lines?: string[]; hero?: string; board?: string; trace?: string; error?: string };
 
