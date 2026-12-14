@@ -69,6 +69,7 @@ export type Player = {
   pet?: Pet; // the hearthling that hatches with the pass and grows with real wins
   expedition?: Expedition; // the pass's seven-day chapter, one stage per day with a real win
   week?: { key: string; xp: number }; // Hearthlight earned this ISO week, for the Hearth Board
+  shared?: string; // the day (dayKey) a worry was last told to the Keeper: sharing it grows the hero once a day
 };
 
 /** Replaced with the player's private hero-page link by the turn runner (it owns the token and the site URL). */
@@ -129,7 +130,7 @@ const STAT_OF: Partial<Record<Kind, Stat>> = {
 };
 const STAT_LABEL: Record<Stat, [string, string]> = {
   str: ["heavy quests", "重任务"], dex: ["chores", "家务杂事"], con: ["streak, workouts, sleep", "连胜、运动、睡眠"],
-  int: ["study, code, bills", "学习、代码、账单"], wis: ["steps cut", "拆完的步骤"], cha: ["calls, messages, family", "电话、消息、家人"],
+  int: ["study, code, bills", "学习、代码、账单"], wis: ["steps cut, worries shared", "拆完的步骤、说出的烦恼"], cha: ["calls, messages, family", "电话、消息、家人"],
 };
 
 /** Each attribute starts at 8 and grows with real wins (cap 20). CON also counts the streak. */
@@ -774,11 +775,22 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
     }
 
     case "counsel": {
-      if (!p.full) {
-        replies.push({ text: S(p, "The Keeper's counsel comes with the Hearthkeeper Pass (the full version): when you're tired or stuck, a few warm words and one tiny next step.", "「守炉人谈心」随守炉人通行证（完整版）开放：累了、卡住了的时候，几句暖心的话，外加一小步。") });
-        return { player: p, replies, intent: "counsel-none" };
+      // Telling the Keeper what weighs on you is brave, and it counts: once a day it grows the hero (WIS +1, +10 XP).
+      const today = dayKey(ctx.now, p.tz);
+      let grow = "";
+      if (p.shared !== today) {
+        p.shared = today;
+        feat(p, "wis");
+        const before = levelFromXp(p.xp);
+        p.xp += 10;
+        const wk = weekKey(today);
+        p.week = p.week?.key === wk ? { key: wk, xp: p.week.xp + 10 } : { key: wk, xp: 10 };
+        const up = levelFromXp(p.xp) > before ? S(p, ` You reach Lv${levelFromXp(p.xp)}!`, ` 你升到了 Lv${levelFromXp(p.xp)}！`) : "";
+        grow = S(p,
+          `\n\n${banner("BURDEN SHARED")}\nSaying it out loud is a strength. WIS +1 (now ${stats(p).wis}) · +10 XP.${up}\n${xpBar(p)}`,
+          `\n\n${banner("说出来了")}\n把烦恼说出口，本身就是一种力量。智慧 +1（现在 ${stats(p).wis}）· +10 XP。${up}\n${xpBar(p)}`);
       }
-      replies.push({ text: COUNSEL_LINE });
+      replies.push({ text: COUNSEL_LINE + grow });
       return { player: p, replies, intent: "counsel" };
     }
 

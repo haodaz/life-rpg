@@ -478,14 +478,22 @@ describe("plan my day and counsel (pass)", () => {
     expect(t.indexOf("Spirit of Missing")).toBeLessThan(t.indexOf("Tax Hydra"));
     expect(t).toContain('text "hit tax');
   });
-  it("counsel is for pass holders and leaves a line for the server", async () => {
+  it("sharing a worry is free and grows the hero once a day", async () => {
     const { COUNSEL_LINE } = await import("../lib/engine");
     let o = play(null, "c", "START", ctx);
+    const xp0 = o.player.xp;
     o = play(o.player, "c", "talk I'm so tired today", ctx);
-    expect(o.replies[0].text).toContain("Hearthkeeper Pass");
-    o = play(o.player, "c", "unlock ember42", ctx);
-    o = play(o.player, "c", "talk I'm so tired today", ctx);
+    expect(o.intent).toBe("counsel");
+    expect(o.replies[0].text.startsWith(COUNSEL_LINE)).toBe(true);
+    expect(o.replies[0].text).toContain("BURDEN SHARED");
+    expect(o.replies[0].text).toContain("WIS +1 (now 9)");
+    expect(o.player.xp).toBe(xp0 + 10);
+    o = play(o.player, "c", "talk still tired", ctx); // the same day: kind words, no second reward
     expect(o.replies[0].text).toBe(COUNSEL_LINE);
+    expect(o.player.feats?.wis).toBe(1);
+  });
+  it("the model's worry becomes counsel", () => {
+    expect(toIntent({ type: "worry" })?.intent).toEqual({ t: "counsel", text: "" });
   });
   it("recognises a crisis in English and Chinese", async () => {
     const { isCrisis } = await import("../lib/counsel");

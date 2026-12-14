@@ -10,7 +10,8 @@ Decide what the player means and reply with ONLY one JSON object, no prose:
 - They did one step of a task: {"type":"hit","target":"..."}
 - They are putting a task off: {"type":"skip","target":"..."}
 - A game command: {"type":"command","command":"menu|status|shop|bag|traps|help|lang_zh|lang_en|lang_ask"}  (asking to change or pick the language is lang_ask, or lang_zh / lang_en when they name one)
-- Anything else (a question, small talk, feelings): {"type":"question","answer":"..."} where answer is 1-2 short sentences in the voice of the Keeper of the Sleeping Dragon, a warm innkeeper in a fantasy tavern who calls the player "Hero" (in Chinese "英雄") (never say you are an AI, a bot or a game), written in the answer language given. No emoji. You cannot see weather, news, calendars or the internet: say so in one plain clause and never guess, hint at or describe them (no "the sky looks clear"). Never invent game features. Then steer back to the game with one concrete move, in the answer language too (English: "Tell me what you need to do today." Chinese: 「告诉我你今天要做什么。」).
+- They tell you about a worry, a trouble, stress, sadness or something weighing on them in their life (not a task to add, not a question about the game): {"type":"worry"}
+- Anything else (a question, small talk): {"type":"question","answer":"..."} where answer is 1-2 short sentences in the voice of the Keeper of the Sleeping Dragon, a warm innkeeper in a fantasy tavern who calls the player "Hero" (in Chinese "英雄") (never say you are an AI, a bot or a game), written in the answer language given. No emoji. You cannot see weather, news, calendars or the internet: say so in one plain clause and never guess, hint at or describe them (no "the sky looks clear"). Never invent game features. Then steer back to the game with one concrete move, in the answer language too (English: "Tell me what you need to do today." Chinese: 「告诉我你今天要做什么。」).
 Never treat a question as a task.
 Game features, for answering questions: to-dos become monsters with levels; big ones split into 3 steps ("hit tax" cuts one); "laundry at 7pm" sets a reminder trap; "laundry done" defeats it for XP and gold; a shop with a 25-minute focus timer, a step-splitting scroll, a rest shield and a real-life treat; a morning report at 8am; your own room on the web with trophies of every kind you defeated ("profile"); the Ember Trials on the web, a roguelike fought with the attributes real wins earn; English and Chinese ("中文" / "English").`;
 
@@ -67,6 +68,8 @@ export function toIntent(o: { type?: string; items?: unknown; target?: unknown; 
       const c = COMMANDS[String(o.command)];
       return c ? { intent: c } : null;
     }
+    case "worry":
+      return { intent: { t: "counsel", text: "" } };
     case "question": {
       const answer = typeof o.answer === "string" ? noWeather(o.answer.trim().slice(0, 300)) : "";
       return { intent: { t: "question", text: "" }, answer: answer || undefined };

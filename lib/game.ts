@@ -100,9 +100,10 @@ export async function takeTurn(opts: { playerKey: string; text: string; mirror: 
     const url = `${siteUrl()}/?h=${outcome.player.web}`; // opens the world in the hero's own room
     for (const r of outcome.replies) r.text = r.text.split(PROFILE_URL).join(url);
   }
-  if (outcome.intent === "counsel" && got === null) {
+  if (outcome.intent === "counsel") {
     const zh = outcome.player.lang === "zh" || /[\u3400-\u9fff]/.test(opts.text);
-    const said = opts.text.replace(/^\s*\S+[\s,:：，]+/, "");
+    // "talk I'm stuck" drops the word "talk"; a worry the model recognised is the whole message
+    const said = got === null ? opts.text.replace(/^\s*\S+[\s,:：，]+/, "") : opts.text;
     const body = isCrisis(said) ? crisisReply(zh) : ((await keeperCounsel(said, outcome.player)) ?? (zh
       ? "守炉人往你杯里添了热茶。「先坐一会儿。等你准备好了，挑任务板上最小的那件，只做两分钟就好。」"
       : "The Keeper tops up your tea. \"Sit a while. When you're ready, pick the smallest thing on your board and give it two minutes. That's all.\""));

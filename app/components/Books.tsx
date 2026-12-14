@@ -50,11 +50,11 @@ const WORDS: { name: string; icon: IconName; line: string; words: Word[] }[] = [
     { say: "status", does: "Your character card: level, attributes, gear, gold." },
     { say: "profile", does: "A link to your own room in this world." },
     { say: "rank", does: "Where your epithet stands on this week's Hearth Board." },
+    { say: "talk I'm stuck", does: "Tell the Keeper what weighs on you. A few kind lines back, and sharing it makes your hero stronger: WIS +1, once a day." },
     { say: "shop", does: "The merchant's wares. Then \"buy potion\" or \"use scroll on tax\"." },
   ] },
   { name: "Pass", icon: "flame", line: "With the Pass, the Keeper walks beside you.", words: [
     { say: "plan", does: "The Keeper orders your day: what first, what can wait." },
-    { say: "talk I'm stuck", does: "Counsel when you're tired or lost. A few kind, practical lines." },
     { say: "expedition", does: "A seven-day chapter; every real win takes you a stage deeper." },
     { say: "name pet Pip", does: "Name the hearthling that hatched by your fire." },
   ] },
