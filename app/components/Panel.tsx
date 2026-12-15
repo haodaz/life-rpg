@@ -176,7 +176,7 @@ function Body({ id, sms, hero, onOpen }: { id: string; sms: string | null; hero:
     case "table":
       return (
         <>
-          <p className="kicker">Practice table</p>
+          <p className="kicker">Practice table · no XP saved</p>
           <h2>Try a duel here</h2>
           {/* Reviewer note (@danabuilds): "do I need to text my chores to get it in the game?" Yes; say so plainly. */}
           <ol className="how-real">

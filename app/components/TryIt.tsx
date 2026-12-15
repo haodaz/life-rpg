@@ -85,6 +85,8 @@ export default function TryIt({ sms }: { sms?: string | null } = {}) {
           <div key={i} className={b.me ? "bubble me" : "bubble them"}>
             {b.img && <img className="card-img" src={b.img} alt="Battle card" />}
             {b.text ? <Linkify text={b.text} /> : null}
+            {/* reviewer note (@duc-34): XP here looked real while the hero stayed Lv 1; say so right where the XP is */}
+            {!b.me && b.text && /\bXP\b|Lv\s?\d/.test(b.text) ? <span className="try-stamp">Practice · not saved to your hero. Text START to keep XP for real.</span> : null}
           </div>
         ))}
         {busy && <div className="sent-tag">Delivered <Icon name="check" size={11} stroke={2.4} /></div>}

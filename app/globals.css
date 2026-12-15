@@ -518,6 +518,20 @@ button .ico, .cta .ico { margin-right: 2px; }
 .cc-race.locked span { color: var(--sub); display: inline-flex; align-items: center; gap: 4px; }
 .cc-note { grid-column: 1 / -1; max-width: 270px; margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--ink); background: rgba(255, 250, 240, 0.9); padding: 8px 10px; border-radius: 10px; }
 @media (max-width: 760px) { .cc-races { flex-wrap: wrap; } .cc-note { max-width: none; width: 100%; } }
+/* wide but short screens (an embedded preview frame, a laptop with the bar open): the absolute layout overlapped
+   (title under BUILD, stats over the swatches), so line everything up in a grid instead (reviewer note) */
+@media (min-width: 761px) and (max-height: 820px) {
+  .cc { overflow-y: auto; display: grid; grid-template-columns: 1fr auto 1fr; grid-template-areas: "head head head" "races hero opts" "foot foot foot"; align-items: center; align-content: start; gap: 6px 28px; padding: 12px 24px 16px; }
+  .cc-bg, .cc-glow { position: fixed; }
+  .cc-head { position: static; grid-area: head; }
+  .cc-races { position: static; translate: none; grid-area: races; justify-self: end; gap: 14px 18px; }
+  .cc-race-face { width: 84px; height: 84px; }
+  .cc-hero { position: static; translate: none; grid-area: hero; height: clamp(220px, 44vh, 400px); }
+  .cc-opts { position: static; translate: none; grid-area: opts; justify-self: start; gap: 14px; }
+  .cc-build-face { width: 64px; height: 64px; }
+  .cc-foot { position: static; grid-area: foot; padding: 0; }
+  .cc-go { position: static; }
+}
 
 .nudge .go { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 
@@ -1020,3 +1034,4 @@ button .ico, .cta .ico { margin-right: 2px; }
 }
 .tr .tr-head { z-index: 2; }
 .tr .tr-head .tr-floor { display: inline-block; padding: 2px 12px; border-radius: 99px; background: rgba(255, 250, 240, 0.85); }
+.try-stamp { display: block; margin-top: 8px; padding: 4px 9px; border-radius: 6px; border: 1.5px dashed var(--brass, #c9952f); color: var(--sub); font-size: 12px; font-weight: 700; letter-spacing: 0.01em; width: fit-content; }
