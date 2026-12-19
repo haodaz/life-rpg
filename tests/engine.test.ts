@@ -560,3 +560,18 @@ describe("the week's Hollow Warlord", () => {
     expect(r?.reply.text).toContain("Yesterday 1 fell to you");
   });
 });
+
+describe("clear board", () => {
+  it("takes every monster and its traps off the board without XP", () => {
+    const { p, out } = run([["START", at(DAY1)], ["laundry, tax form", at(DAY1)], ["summon boss", at(DAY1)], ["clear board", at(DAY1)]]);
+    expect(out[3][0]).toContain("take all 2 notices down");
+    expect(p.monsters.length).toBe(0);
+    expect(p.boss).toBeNull();
+    expect(p.xp).toBe(0);
+  });
+});
+
+it("a Warlord cleared away unbeaten can be summoned again", () => {
+  const { out } = run([["START", at(DAY1)], ["laundry, tax form", at(DAY1)], ["summon boss", at(DAY1)], ["clear board", at(DAY1)], ["laundry, tax form", at(DAY1)], ["summon boss", at(DAY1)]]);
+  expect(out[5][0]).toContain("THE WARLORD RISES");
+});

@@ -487,7 +487,7 @@ export type Parsed =
   | { t: "name"; name: string }
   | { t: "profile"; reset: boolean }
   | { t: "look"; to: "hero_m" | "hero_f" | null; style?: HeroStyle | null; words?: string }
-  | { t: "rank" } | { t: "plan" } | { t: "boss"; summon: boolean } | { t: "counsel"; text: string } | { t: "unlock"; word: string } | { t: "pet"; name?: string } | { t: "expedition"; fresh: boolean }
+  | { t: "rank" } | { t: "plan" } | { t: "boss"; summon: boolean } | { t: "clear" } | { t: "counsel"; text: string } | { t: "unlock"; word: string } | { t: "pet"; name?: string } | { t: "expedition"; fresh: boolean }
   | { t: "buy"; what: string } | { t: "use"; what: string; target: string | null }
   | { t: "todos"; text: string };
 
@@ -526,6 +526,7 @@ function parse(raw: string): Parsed {
   if (/^(?:rank|ranking|leaderboard|hearth board|top|排名|排行榜|榜单)$/.test(l)) return { t: "rank" };
   if (/^(?:plan|plan my day|today'?s plan|what first|规划|今天做什么|今日计划|排一下)$/.test(l)) return { t: "plan" };
   if (/^(?:summon|challenge|fight|call)(?: the)? (?:boss|warlord)(?: now)?$|^(?:召唤首领|挑战首领|召唤boss|挑战boss)$/.test(l)) return { t: "boss", summon: true };
+  if (/^(?:clear board|clear the board|clear all|clear quests|wipe board|清空任务板|清空任务|清空)$/.test(l)) return { t: "clear" };
   if (/^(?:boss|warlord|the warlord|weekly boss|首领|boss战|周首领)$/.test(l)) return { t: "boss", summon: false };
   const tk = raw.trim().match(/^(?:talk|keeper|counsel|vent|倾诉|聊聊|谈心|守炉人)[\s,:：，]+([\s\S]{2,500})$/i);
   if (tk) return { t: "counsel", text: tk[1].trim() };
@@ -786,6 +787,21 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
     case "rank": {
       replies.push({ text: `${banner(S(p, "THE HEARTH BOARD", "炉光榜"))}\n${RANK_LINE}` });
       return { player: p, replies, intent: "rank" };
+    }
+
+    case "clear": {
+      // plans change: take every notice off the board, no XP, no shame. Traps for them go too.
+      const n = p.monsters.length;
+      const ids = new Set(p.monsters.map((m) => m.id));
+      p.monsters = [];
+      p.reminders = (p.reminders ?? []).filter((r) => r.monsterId === null || !ids.has(r.monsterId));
+      if (p.boss) p.bossWeek = undefined; // a Warlord sent away unbeaten may be called again
+      p.boss = null;
+      p.pending = null;
+      replies.push({ text: n
+        ? S(p, `You take all ${n} notice${n === 1 ? "" : "s"} down from the quest board. Plans change; that's allowed. No XP lost.\n\nText today's quests when you're ready.`, `你把 ${n} 张告示都从任务板上取了下来。计划会变，这没关系，经验不会减少。\n\n准备好了就把今天的任务发给我。`)
+        : S(p, "The quest board is already clear, Hero.", "任务板已经是空的了，英雄。") });
+      return { player: p, replies, intent: "clear" };
     }
 
     case "boss": {
