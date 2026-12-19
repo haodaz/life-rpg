@@ -238,6 +238,7 @@ export default function GameWorld({ sms: smsPlain }: { sms: string | null }) {
         <div className="nudge">
           <span>Your real chores join the game when you text them to the line. Try a practice duel here first?</span>
           <button className="go" onClick={() => { setNudge(false); setOpen("table"); }}>Try a quest now ▸</button>
+          {sms ? <a className="go" href={sms} onClick={() => setTimeout(() => setNudge(false), 400)}><Icon name="letter" size={15} /> Text START</a> : null}
           <button className="skip" onClick={() => setNudge(false)}>Explore first</button>
         </div>
       )}
@@ -263,9 +264,10 @@ export default function GameWorld({ sms: smsPlain }: { sms: string | null }) {
 
       {picking && (
         <CharacterCreate
+          sms={sms}
           raceLocked={!!readStyle() && !profile?.rebirth}
           initial={(() => { try { return JSON.parse(localStorage.getItem("lrpg-style") || "null"); } catch { return null; } })()}
-          onDone={(s) => { try { localStorage.setItem("lrpg-style", JSON.stringify(s)); } catch {} paintStandee(s).then((cv) => { world.current?.setHeroCanvas(cv); setHeroCv(cv); }); setWear(lookWords(s)); setLookW(lookWords(s)); pickLook(s.race === "elf" || (s.race === "human" && s.body === 1) ? "hero_f" : "hero_m"); }}
+          onDone={(s) => { const redress = !!readStyle(); try { localStorage.setItem("lrpg-style", JSON.stringify(s)); } catch {} paintStandee(s).then((cv) => { world.current?.setHeroCanvas(cv); setHeroCv(cv); }); if (redress) setWear(lookWords(s)); /* first visit: Text START already carries the look */ setLookW(lookWords(s)); pickLook(s.race === "elf" || (s.race === "human" && s.body === 1) ? "hero_f" : "hero_m"); }}
         />
       )}
       {fade && <div className="door-fade"><span>{fade}</span></div>}

@@ -100,7 +100,7 @@ function BuildMedal({ style, body, label, on, pick }: { style: HeroStyle; body: 
  * `raceLocked`: your people are chosen once, at the start. Afterwards the wardrobe mirror only changes colours;
  * a Mirror of Rebirth (bought from the merchant by text) opens the choice again for a day.
  */
-export default function CharacterCreate({ initial, onDone, raceLocked = false }: { initial?: Partial<HeroStyle> | null; onDone: (s: HeroStyle) => void; raceLocked?: boolean }) {
+export default function CharacterCreate({ initial, onDone, raceLocked = false, sms = null }: { initial?: Partial<HeroStyle> | null; onDone: (s: HeroStyle) => void; raceLocked?: boolean; sms?: string | null }) {
   const [note, setNote] = useState(false);
   const [style, setStyle] = useState<HeroStyle>(() => {
     const s = { ...DEFAULT_STYLE, ...(initial ?? {}) };
@@ -109,8 +109,17 @@ export default function CharacterCreate({ initial, onDone, raceLocked = false }:
   const standee = useStandee(style);
   const race = RACES.find((r) => r.id === style.race) ?? RACES[0];
 
+  // A stranger's first screen: say what this is and keep the real game (Text START) above the fold.
+  const intro = !raceLocked;
   return (
-    <div className="cc">
+    <>
+    {intro && (
+      <div className="cc-intro">
+        <span className="cc-intro-t"><b>Life RPG</b><span className="cc-intro-long"> · an iMessage game where your real to-dos are the monsters. Make your hero, or text START now.</span><span className="cc-intro-short"> · your to-dos are the monsters, by iMessage</span></span>
+        {sms ? <a className="cta small cc-intro-go" href={sms}><Icon name="letter" size={15} /><span>Text START</span></a> : null}
+      </div>
+    )}
+    <div className={intro ? "cc with-intro" : "cc"}>
       <div className="cc-bg" />
       <div className="cc-glow" />
 
@@ -160,5 +169,6 @@ export default function CharacterCreate({ initial, onDone, raceLocked = false }:
         <button className="cc-go" onClick={() => onDone(style)}>Continue <Icon name="arrow" size={18} /></button>
       </footer>
     </div>
+    </>
   );
 }

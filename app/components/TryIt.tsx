@@ -5,7 +5,8 @@ import Icon from "./Icon";
 
 type Bubble = { me?: boolean; text: string; img?: string; trace?: string };
 
-const CHIPS = ["menu", "laundry at 7pm, tax form, call mom", "yes", "laundry done", "hit tax", "can I change the language?", "晚上8点洗碗，交论文"];
+// the signature line first: a stranger should see monsters on the first tap
+const CHIPS = ["laundry at 7pm, tax form, call mom", "menu", "yes", "laundry done", "hit tax", "can I change the language?", "晚上8点洗碗，交论文"];
 
 function newSession() {
   return "web-" + Math.random().toString(36).slice(2, 10);
@@ -78,8 +79,8 @@ export default function TryIt({ sms }: { sms?: string | null } = {}) {
 
   return (
     <div className="try">
-      <div className="thread try-thread" ref={box}>
-        {thread.length === 0 && <div className="empty">Type START, or tap a line below.</div>}
+      <div className={thread.length === 0 ? "thread try-thread empty-start" : "thread try-thread"} ref={box}>
+        {thread.length === 0 && <div className="empty">Tap the first line below, or type your own to-dos.</div>}
         {thread.map((b, i) => (
           b.trace ? <div key={i} className="try-trace"><Icon name="flame" size={11} /> {b.trace}</div> :
           <div key={i} className={b.me ? "bubble me" : "bubble them"}>

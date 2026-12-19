@@ -1035,3 +1035,18 @@ button .ico, .cta .ico { margin-right: 2px; }
 .tr .tr-head { z-index: 2; }
 .tr .tr-head .tr-floor { display: inline-block; padding: 2px 12px; border-radius: 99px; background: rgba(255, 250, 240, 0.85); }
 .try-stamp { display: block; margin-top: 8px; padding: 4px 9px; border-radius: 6px; border: 1.5px dashed var(--brass, #c9952f); color: var(--sub); font-size: 12px; font-weight: 700; letter-spacing: 0.01em; width: fit-content; }
+
+/* First visit: a slim strip over the mirror says what Life RPG is and keeps Text START above the fold */
+.cc-intro { position: fixed; left: 0; right: 0; top: 0; height: 50px; z-index: 41; display: flex; align-items: center; justify-content: center; gap: 16px; padding: 0 16px; background: var(--parch); border-bottom: 2px solid var(--wood-dk); box-shadow: 0 2px 10px rgba(70, 40, 15, 0.18); font-size: 14.5px; color: var(--ink); }
+.cc-intro b { font-family: var(--serif); letter-spacing: 0.06em; }
+.cc-intro .cta.small { margin: 0; padding: 6px 14px; flex: none; }
+.cc-intro-short { display: none; }
+.cc.with-intro { top: 50px; }
+@media (max-width: 760px) {
+  .cc-intro { justify-content: space-between; gap: 10px; font-size: 12.5px; }
+  .cc-intro-long { display: none; }
+  .cc-intro-short { display: inline; }
+}
+@media (max-width: 760px) { .practice-hint ~ .hud-hint { display: none; } } /* one hint at a time on phones */
+/* phones: an empty practice thread stays short so the chips and the composer are on screen */
+@media (max-width: 760px) { .try-thread.empty-start { height: 96px; } .try-thread { height: 300px; } }
