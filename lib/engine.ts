@@ -70,7 +70,15 @@ export type Player = {
   expedition?: Expedition; // the pass's seven-day chapter, one stage per day with a real win
   week?: { key: string; xp: number }; // Hearthlight earned this ISO week, for the Hearth Board
   shared?: string; // the day (dayKey) a worry was last told to the Keeper: sharing it grows the hero once a day
+  boss?: Boss | null; // the week's Warlord: monsters left standing band together; each head is still a real to-do
+  bossWeek?: string; // ISO week key of the last Warlord, so one gathers at most once a week
+  bossesSlain?: number;
 };
+
+/** The Hollow Warlord binds real monsters (never hides them): finishing each bound to-do cuts one head. */
+export type Boss = { ids: number[]; heads: number; formed: string };
+export const BOSS_XP = 60;
+export const BOSS_GOLD = 30;
 
 /** Replaced with the player's private hero-page link by the turn runner (it owns the token and the site URL). */
 export const PROFILE_URL = "{{PROFILE_URL}}";
@@ -396,6 +404,7 @@ const helpText = (p: Player) =>
       "• 「洗衣服做完了」/「完成 2」→ 打倒它\n" +
       "• 「砍 报税」→ 砍掉大怪物的一个头（完成一步）\n" +
       "• 「跳过 报税」→ 撤退（它今晚会长大）\n" +
+      "• 「召唤首领」→ 挑战本周督军：它的每个头都是你的一件待办\n" +
       "• 「状态」→ 角色卡 ·「主页」→ 网页英雄档案 ·「菜单」→ 全部选项\n" +
       "• 「English」→ switch to English"
     : `${banner("HOW TO FIGHT")}\n` +
@@ -404,6 +413,7 @@ const helpText = (p: Player) =>
       "• \"laundry done\" / \"done 2\" → strike it down\n" +
       "• \"hit tax\" → cut one head off a big one\n" +
       "• \"skip tax\" → retreat (it grows overnight)\n" +
+      "• \"summon boss\" → face the week's Warlord: each head is one of your to-dos\n" +
       "• \"status\" → character sheet · \"profile\" → your hero page · \"menu\" → everything\n" +
       "• \"中文\" → 切换到中文";
 
@@ -477,7 +487,7 @@ export type Parsed =
   | { t: "name"; name: string }
   | { t: "profile"; reset: boolean }
   | { t: "look"; to: "hero_m" | "hero_f" | null; style?: HeroStyle | null; words?: string }
-  | { t: "rank" } | { t: "plan" } | { t: "counsel"; text: string } | { t: "unlock"; word: string } | { t: "pet"; name?: string } | { t: "expedition"; fresh: boolean }
+  | { t: "rank" } | { t: "plan" } | { t: "boss"; summon: boolean } | { t: "counsel"; text: string } | { t: "unlock"; word: string } | { t: "pet"; name?: string } | { t: "expedition"; fresh: boolean }
   | { t: "buy"; what: string } | { t: "use"; what: string; target: string | null }
   | { t: "todos"; text: string };
 
@@ -515,6 +525,8 @@ function parse(raw: string): Parsed {
   if (/^(?:expedition|expeditions|adventure|远征|探险)$/.test(l)) return { t: "expedition", fresh: false };
   if (/^(?:rank|ranking|leaderboard|hearth board|top|排名|排行榜|榜单)$/.test(l)) return { t: "rank" };
   if (/^(?:plan|plan my day|today'?s plan|what first|规划|今天做什么|今日计划|排一下)$/.test(l)) return { t: "plan" };
+  if (/^(?:summon|challenge|fight|call)(?: the)? (?:boss|warlord)(?: now)?$|^(?:召唤首领|挑战首领|召唤boss|挑战boss)$/.test(l)) return { t: "boss", summon: true };
+  if (/^(?:boss|warlord|the warlord|weekly boss|首领|boss战|周首领)$/.test(l)) return { t: "boss", summon: false };
   const tk = raw.trim().match(/^(?:talk|keeper|counsel|vent|倾诉|聊聊|谈心|守炉人)[\s,:：，]+([\s\S]{2,500})$/i);
   if (tk) return { t: "counsel", text: tk[1].trim() };
   if (/^(?:new expedition|next expedition|新远征|下一章)$/.test(l)) return { t: "expedition", fresh: true };
@@ -655,6 +667,7 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
 
   const dawn = rollover(p, ctx);
   if (dawn) replies.push({ text: dawn });
+  if (dawn) { const rise = formBoss(p, ctx, false); if (rise) replies.push(rise); }
 
   // the look made on the web arrives with START: wear it (colours always; the people only if not chosen yet)
   if (parsed.t === "start" && parsed.style && (!p.style || p.style.race === parsed.style.race)) {
@@ -773,6 +786,24 @@ function playTurn(prev: Player | null, id: string, raw: string, ctx: Ctx): Outco
     case "rank": {
       replies.push({ text: `${banner(S(p, "THE HEARTH BOARD", "炉光榜"))}\n${RANK_LINE}` });
       return { player: p, replies, intent: "rank" };
+    }
+
+    case "boss": {
+      bossTidy(p);
+      if (p.boss) { replies.push(bossReply(p, S(p, "THE HOLLOW WARLORD", "空心督军"), "")); return { player: p, replies, intent: "boss" }; }
+      if (!parsed.summon) {
+        replies.push({ text: S(p,
+          `${banner("THE HOLLOW WARLORD")}\nNo Warlord stands against you yet. Once a week, monsters left standing for two nights band together under one: every head is one of your real to-dos.\n\nText "summon boss" to challenge your board now.`,
+          `${banner("空心督军")}\n现在还没有督军。每周一次，熬过两晚还没打倒的怪物会聚到一位督军麾下：它的每个头都是你真实的一件待办。\n\n发「召唤首领」，现在就挑战你的任务板。`) });
+        return { player: p, replies, intent: "boss-none" };
+      }
+      const r = formBoss(p, ctx, true);
+      if (r) { replies.push(r); return { player: p, replies, intent: "boss-summon" }; }
+      const done = p.bossWeek === weekKey(dayKey(ctx.now, p.tz));
+      replies.push({ text: done
+        ? S(p, "You already faced this week's Warlord. A new one gathers on Monday.", "这周的督军你已经面对过了。下周一会有新的督军集结。")
+        : S(p, "A Warlord needs at least two monsters to command. Text me more of today's quests first.", "督军至少要统领两只怪物。先多发几件今天的任务给我。") });
+      return { player: p, replies, intent: "boss-none" };
     }
 
     case "plan": {
@@ -1162,6 +1193,7 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
   const before = levelFromXp(p.xp);
   const lines: string[] = [];
   const fallen: CardMonster[] = [];
+  const fallenIds: number[] = [];
   const newTrophies: string[] = []; // first of their kind: they go up on the wall of the hero's room
   const petLines: string[] = [];
   let effect: Effect | undefined;
@@ -1203,6 +1235,7 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
     p.monsters = p.monsters.filter((x) => x.id !== m.id);
     p.reminders = (p.reminders ?? []).filter((r) => r.monsterId !== m.id);
     fallen.push(cardMon(m, true));
+    fallenIds.push(m.id);
     if (!p.trophies?.[m.kind]) newTrophies.push(mn(p, m));
     if (p.full && p.pet) { p.pet.wins += 1; const g = grewLine(p.pet, isZh(p)); if (g) petLines.push(g); }
     p.trophies = { ...(p.trophies ?? {}), [m.kind]: (p.trophies?.[m.kind] ?? 0) + 1 };
@@ -1236,6 +1269,28 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
       lines.push(S(p, `A new trophy hangs in your room upstairs: ${newTrophies.join(", ")}.${where}`, `你楼上的房间挂起了新的战利品：${newTrophies.join("、")}。${where}`));
     }
   }
+  // the week's Warlord: each bound to-do that falls cuts a head; the last one fells it
+  let bossFell = false;
+  if (p.boss && fallenIds.some((id) => p.boss!.ids.includes(id))) {
+    const left = p.monsters.filter((m) => p.boss!.ids.includes(m.id));
+    const cutNow = fallenIds.filter((id) => p.boss!.ids.includes(id)).length;
+    if (left.length === 0) {
+      bossFell = true;
+      gained += BOSS_XP;
+      p.gold = gold(p) + BOSS_GOLD;
+      p.bossesSlain = (p.bossesSlain ?? 0) + 1;
+      feat(p, "cha");
+      p.boss = null;
+      lines.push(`\n${banner(S(p, "WARLORD SLAIN", "督军倒下"))}\n${S(p,
+        `The Hollow Warlord's last head falls and the whole tavern stands up cheering. Every quest it held is done.\n+${BOSS_XP} XP · +${BOSS_GOLD}g · CHA +1`,
+        `空心督军的最后一个头落地，整个酒馆都站起来欢呼。它统领的每件任务都完成了。\n+${BOSS_XP} XP · +${BOSS_GOLD}g · CHA +1`)}`);
+    } else {
+      p.boss.ids = left.map((m) => m.id);
+      lines.push(S(p,
+        `The Hollow Warlord loses ${cutNow === 1 ? "a head" : `${cutNow} heads`}! ${left.length} left: ${left.map((m) => todoOf(m) || mn(p, m)).join(", ")}.`,
+        `空心督军被砍掉了${cutNow === 1 ? "一个头" : ` ${cutNow} 个头`}！还剩 ${left.length} 个：${left.map((m) => todoOf(m) || mn(p, m)).join("、")}。`));
+    }
+  }
   p.xp += gained;
   // Hearthlight this week, for the Hearth Board (resets each Monday)
   const wk = weekKey(dayKey(ctx.now, p.tz));
@@ -1249,6 +1304,7 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
     bannerText = `LEVEL UP · LV${after}`;
   }
   lines.push(xpBar(p));
+  if (bossFell) { effect = { type: "screen", name: "fireworks" }; bannerText = "WARLORD SLAIN"; }
   if (fallen.length && p.monsters.length === 0) {
     lines.push(`\n${banner(S(p, "BOARD CLEARED", "任务板清空"))}\n${S(p, "The realm is quiet tonight, Hero.", "今晚王国一片安宁，英雄。")}`);
     effect = { type: "screen", name: "confetti" };
@@ -1257,6 +1313,7 @@ function act(p: Player, action: "done" | "hit" | "skip", ids: number[], replies:
     const next = [...p.monsters].sort((a, b) => a.level - b.level)[0];
     lines.push(S(p, `${p.monsters.length} left. Weakest: ${tag(p, next)}`, `还剩 ${p.monsters.length} 只。最弱的：${tag(p, next)}`));
   }
+  if (bossFell) bannerText = "WARLORD SLAIN"; // the bigger moment wins the card
   const shown = fallen.length ? [...fallen, ...p.monsters.map((m) => cardMon(m))] : targets.map((m) => cardMon(m));
   replies.push({ text: lines.join("\n"), effect, card: card(p, fallen.length ? "victory" : "encounter", bannerText, shown) });
   return { player: p, replies, intent: action };
@@ -1344,6 +1401,48 @@ function rollover(p: Player, ctx: Ctx): string | null {
   return `${whenEn}, ${body}${more}.`;
 }
 
+// ---------- the week's Warlord ----------
+
+/** Forget bound monsters that left the board some other way; a Warlord with none left simply fades. */
+function bossTidy(p: Player) {
+  if (!p.boss) return;
+  p.boss.ids = p.boss.ids.filter((id) => p.monsters.some((m) => m.id === id));
+  if (p.boss.ids.length === 0) p.boss = null;
+}
+
+function bossStatus(p: Player): string {
+  const bound = p.monsters.filter((m) => p.boss?.ids.includes(m.id));
+  const cut = (p.boss?.heads ?? bound.length) - bound.length;
+  return S(p,
+    `The Hollow Warlord holds ${bound.length} of your quests${cut ? ` (${cut} head${cut === 1 ? "" : "s"} already cut)` : ""}:\n${bound.map((m) => `• ${row(p, m)}`).join("\n")}\nFinish them to fell it: +${BOSS_XP} XP, +${BOSS_GOLD}g.`,
+    `空心督军统领着你的 ${bound.length} 件任务${cut ? `（已砍掉 ${cut} 个头）` : ""}：\n${bound.map((m) => `• ${row(p, m)}`).join("\n")}\n全部完成就能打倒它：+${BOSS_XP} XP，+${BOSS_GOLD}g。`);
+}
+
+function bossReply(p: Player, bannerText: string, lead: string): Reply {
+  const bound = p.monsters.filter((m) => p.boss?.ids.includes(m.id));
+  return { text: `${banner(bannerText)}\n${lead}${bossStatus(p)}`, card: card(p, "encounter", "THE HOLLOW WARLORD", bound.map((m) => cardMon(m))) };
+}
+
+/**
+ * Once a week the monsters left standing band together. At dawn only those that survived two nights join;
+ * "summon boss" lets the hero call it early from today's board. Up to three, oldest first. Never hides a to-do.
+ */
+function formBoss(p: Player, ctx: Ctx, summon: boolean): Reply | null {
+  bossTidy(p);
+  if (p.boss) return null;
+  const wk = weekKey(dayKey(ctx.now, p.tz));
+  if (p.bossWeek === wk) return null;
+  const pool = [...p.monsters].filter((m) => summon || m.grown >= 2).sort((a, b) => a.born.localeCompare(b.born) || a.id - b.id);
+  if (pool.length < 2) return null;
+  const bound = pool.slice(0, 3);
+  p.boss = { ids: bound.map((m) => m.id), heads: bound.length, formed: dayKey(ctx.now, p.tz) };
+  p.bossWeek = wk;
+  const lead = summon
+    ? S(p, "You bang your mug on the table and call them out. The candles gutter. Something tall steps from the cellar dark.\n\n", "你把杯子往桌上一顿，向它们下战书。烛火一暗，一个高大的身影从地窖的黑暗里走了出来。\n\n")
+    : S(p, "The monsters you left standing have found a leader. It waits by the cellar door.\n\n", "你没打倒的怪物找到了首领。它守在地窖门口。\n\n");
+  return bossReply(p, S(p, "THE WARLORD RISES", "督军现身"), lead);
+}
+
 // ---------- things the line sends on its own (only to players who texted first) ----------
 
 /** A trap springs: the reminder text for one monster. */
@@ -1368,11 +1467,21 @@ export function morningReport(prev: Player, ctx: Ctx): { player: Player; reply: 
   if (p.optedOut || p.lastReport === today || p.monsters.length === 0) return null;
   const w = wall(ctx.now, p.tz);
   if (w.h < 8 || w.h >= 12) return null;
+  // what yesterday brought, read before the night is rolled over
+  const yWins = p.lastWinDay && p.lastWinDay === p.day && daysBetween(p.day, today) === 1 ? p.winsToday : 0;
   const dawn = rollover(p, ctx);
   p.lastReport = today;
+  const rise = formBoss(p, ctx, false);
+  bossTidy(p);
   const weakest = [...p.monsters].sort((a, b) => a.level - b.level)[0];
+  const yLine = yWins > 0
+    ? S(p, `Yesterday ${yWins} fell to you${p.streak > 1 ? ` · ${p.streak}-day streak` : ""}.`, `昨天你打倒了 ${yWins} 只${p.streak > 1 ? ` · 连胜 ${p.streak} 天` : ""}。`)
+    : "";
+  const todayTraps = (p.reminders ?? []).filter((r) => Date.parse(r.at) > ctx.now.getTime() && dayKey(new Date(r.at), p.tz) === today).length;
+  const trapLine = todayTraps ? S(p, `Traps today: ${upcomingTraps(p, ctx).slice(0, todayTraps).join(", ")}.`, `今天的陷阱：${upcomingTraps(p, ctx).slice(0, todayTraps).join("；")}。`) : "";
+  const bossBit = rise ? `\n\n${rise.text}` : p.boss ? `\n\n${bossStatus(p)}` : "";
   const text =
-    `${banner(S(p, "A NEW DAY", "新的一天"))}\n${S(p, "Good morning, Hero.", "早上好，英雄。")}${dawn ? `\n${dawn}` : ""}\n\n${boardText(p)}\n\n` +
+    `${banner(S(p, "A NEW DAY", "新的一天"))}\n${S(p, "Good morning, Hero.", "早上好，英雄。")}${yLine ? ` ${yLine}` : ""}${dawn ? `\n${dawn}` : ""}\n\n${boardText(p)}${trapLine ? `\n${trapLine}` : ""}${bossBit}\n\n` +
     S(p, `Easiest win: ${tag(p, weakest)}. Text "${shortName(weakest)} done" when it falls.`, `最容易的一仗：${tag(p, weakest)}。打倒后发「${shortName(weakest)}做完了」。`) +
     (p.full && p.pet && p.pet.wins > 0 ? `\n\n${morning(p.pet, Number(today.slice(-2)), isZh(p))}` : "") +
     (p.full && p.expedition && !p.expedition.done ? `\n${expeditionStatus(p.expedition, isZh(p))}` : "");

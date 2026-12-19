@@ -512,3 +512,51 @@ describe("plain lists", () => {
     expect(isPlainList("I feel tired today")).toBe(false);
   });
 });
+
+describe("the week's Hollow Warlord", () => {
+  it("summon boss binds today's monsters, each to-do cuts a head, the last fells it", () => {
+    const { p, out } = run([
+      ["START", at(DAY1)],
+      ["laundry, tax form, call mom", at(DAY1)],
+      ["summon boss", at(DAY1)],
+      ["laundry done", at(DAY1)],
+      ["call mom done", at(DAY1)],
+    ]);
+    expect(out[2][0]).toContain("THE WARLORD RISES");
+    expect(out[2][0]).toContain("tax form");
+    expect(out[3].join("\n")).toContain("loses a head");
+    expect(out[4].join("\n")).not.toContain("WARLORD SLAIN");
+    expect(p.boss?.ids.length).toBe(1);
+    const o = play(p, "hash1", "tax form done", at(DAY1));
+    expect(o.replies[0].text).toContain("WARLORD SLAIN");
+    expect(o.player.boss).toBeNull();
+    expect(o.player.bossesSlain).toBe(1);
+    // once a week
+    const again = play(o.player, "hash1", "summon boss", at(DAY1));
+    expect(again.replies[0].text).toContain("already faced");
+  });
+
+  it("needs two monsters, and 'boss' explains itself when none stands", () => {
+    const { out } = run([["START", at(DAY1)], ["boss", at(DAY1)], ["laundry", at(DAY1)], ["summon boss", at(DAY1)]]);
+    expect(out[1][0]).toContain("summon boss");
+    expect(out[3][0]).toContain("at least two");
+  });
+
+  it("gathers on its own at dawn from monsters that survived two nights, and the morning report says so", () => {
+    let o = play(null, "hash1", "START", at(DAY1));
+    o = play(o.player, "hash1", "laundry, call mom", at(DAY1));
+    o = play(o.player, "hash1", "status", at("2026-12-13T15:00:00Z"));
+    expect(o.player.boss ?? null).toBeNull(); // one night is not enough
+    const r = morningReport(o.player, at("2026-12-14T14:00:00Z")); // 9am ET, two nights after
+    expect(r?.reply.text).toContain("THE WARLORD RISES");
+    expect(r?.player.boss?.ids.length).toBe(2);
+  });
+
+  it("the morning report counts yesterday's wins", () => {
+    let o = play(null, "hash1", "START", at(DAY1));
+    o = play(o.player, "hash1", "laundry, call mom, tax form", at(DAY1));
+    o = play(o.player, "hash1", "laundry done", at(DAY1));
+    const r = morningReport(o.player, at("2026-12-13T14:00:00Z"));
+    expect(r?.reply.text).toContain("Yesterday 1 fell to you");
+  });
+});

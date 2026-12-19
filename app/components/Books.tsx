@@ -51,6 +51,7 @@ const WORDS: { name: string; icon: IconName; line: string; words: Word[] }[] = [
     { say: "profile", does: "A link to your own room in this world." },
     { say: "calendar", does: "Your traps in your phone's calendar, with alarms, kept in sync." },
     { say: "rank", does: "Where your epithet stands on this week's Hearth Board." },
+    { say: "summon boss", does: "Call out the week's Hollow Warlord: every head is one of your real to-dos." },
     { say: "talk I'm stuck", does: "Tell the Keeper what weighs on you. A few kind lines back, and sharing it makes your hero stronger: WIS +1, once a day." },
     { say: "shop", does: "The merchant's wares. Then \"buy potion\" or \"use scroll on tax\"." },
   ] },
